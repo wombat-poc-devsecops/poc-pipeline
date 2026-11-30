@@ -227,18 +227,20 @@ jobs:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          # Este paso corre dentro del contenedor de Semgrep, donde el shell es `sh`: nada de sintaxis
+          # de bash. Con un arreglo de bash el paso entero fallaba (lo encontró la PoC del 29-nov).
           # Reglas propias (.semgrep/ole-rules.yml) tomadas de la rama base, como la config de gitleaks.
-          extra=()
+          set --
           if git cat-file -e "${BASE_SHA}:.semgrep/ole-rules.yml" 2>/dev/null; then
             git show "${BASE_SHA}:.semgrep/ole-rules.yml" > /tmp/ole-rules.yml
-            extra=(--config /tmp/ole-rules.yml)
+            set -- --config /tmp/ole-rules.yml
           fi
           set +e
           # `--config auto` no funciona con métricas apagadas (Semgrep sale con código 2);
           # se usa un ruleset explícito del registro.
           semgrep scan \
             --config p/default \
-            "${extra[@]}" \
+            "$@" \
             --baseline-commit "$BASE_SHA" \
             --severity ERROR \
             --severity WARNING \
