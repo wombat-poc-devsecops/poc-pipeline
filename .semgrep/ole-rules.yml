@@ -39,6 +39,33 @@ rules:
           metavariable: $H
           regex: (?i)^x-(user|user-id|userid|uid|tenant|tenant-id|account|account-id|customer|customer-id|client-id|role)$
 
+  # FastAPI declara el header como parámetro: `x_user: str = Header(...)` lee el header `x-user`.
+  # La regla anterior no lo veía (lo encontró la PoC del 29-nov).
+  - id: ole-identidad-desde-header-fastapi
+    languages: [python]
+    severity: ERROR
+    message: >-
+      La identidad o el tenant se toma de un header enviado por el cliente ($P). Derivarla del token
+      o la sesión verificados en el servidor (AGENTS.md, sección 2).
+    metadata:
+      category: security
+      cwe: "CWE-290: Authentication Bypass by Spoofing"
+    patterns:
+      - pattern-either:
+          - pattern: |
+              def $F(..., $P: $T = Header(...), ...):
+                ...
+          - pattern: |
+              def $F(..., $P = Header(...), ...):
+                ...
+          - pattern: |
+              def $F(..., $P: Annotated[$T, Header(...)], ...):
+                ...
+      - focus-metavariable: $P
+      - metavariable-regex:
+          metavariable: $P
+          regex: (?i)^x_(user|user_id|userid|uid|tenant|tenant_id|account|account_id|customer|customer_id|client_id|role)$
+
   # Go y Java/Spring: los servicios donde el pentest del 26-nov confirmó `x-user` sólo por
   # presencia (errores de pq y strconv.Atoi en Go; Spring en otros). La regla de TS no los cubría.
   - id: ole-identidad-desde-header-go
