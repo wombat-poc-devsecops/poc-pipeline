@@ -93,8 +93,7 @@ rules:
     severity: ERROR
     message: >-
       La identidad o el tenant se toma de un header enviado por el cliente ($H). Un header no prueba
-      identidad: derivarla del token verificado (por ejemplo el principal de Spring Security)
-     .
+      identidad: derivarla del token verificado (por ejemplo el principal de Spring Security).
     metadata:
       category: security
       cwe: "CWE-290: Authentication Bypass by Spoofing"
