@@ -5,43 +5,36 @@
 #
 # Equipos a crear en la organización Olelife ANTES de aplicar el ruleset, con escritura en el repo
 # (infra/github-hardening.sh no aplica el ruleset si falta alguno, porque frenaría todos los PRs):
-#   @wombat-poc-devsecops/aprobadores-prod -> Demian, Pablo, Wadi y Lautaro: los que hoy aprueban un PR a producción.
-#   @wombat-poc-devsecops/seguridad        -> Demian y Felipe. También es el equipo que puede usar el bypass.
+#   @Olelife/aprobadores-prod -> Demian, Pablo, Wadi y Lautaro: los que hoy aprueban un PR a producción.
+#   @Olelife/seguridad        -> Demian y Felipe. También es el equipo que puede usar el bypass.
 #
 # Ola 1:
 #   - Un PR de producto: lo aprueba uno de los cuatro, como hoy. Seguridad no recibe nada.
-#   - Un PR que toca los controles del pipeline (workflows, escáneres, hook de agentes, infra):
+#   - Un PR que toca los controles del pipeline (workflows, escáneres, infra):
 #     lo aprueba uno de los cuatro o Felipe, y Seguridad recibe el pedido de revisión como aviso.
 #     Así nadie apaga Gitleaks o amplía una excepción sin que Seguridad se entere, y Seguridad no
 #     queda como paso obligatorio del trabajo diario.
 #   - Las rutas sensibles de la aplicación (auth/, payments/, webhooks/) quedan para la Ola 2.
 
 # Todo el repo: los que hoy aprueban un PR a producción
-*                          @wombat-poc-devsecops/aprobadores-prod
+*                          @Olelife/aprobadores-prod
 
 # Controles del pipeline: los mismos cuatro o Felipe; Seguridad recibe el aviso
-/.github/workflows/        @wombat-poc-devsecops/aprobadores-prod @wombat-poc-devsecops/seguridad
-/.github/rulesets/         @wombat-poc-devsecops/aprobadores-prod @wombat-poc-devsecops/seguridad
-/.github/CODEOWNERS        @wombat-poc-devsecops/aprobadores-prod @wombat-poc-devsecops/seguridad
-/.github/dependabot.yml    @wombat-poc-devsecops/aprobadores-prod @wombat-poc-devsecops/seguridad
-/.github/zizmor.yml        @wombat-poc-devsecops/aprobadores-prod @wombat-poc-devsecops/seguridad
-/.gitleaks.toml            @wombat-poc-devsecops/aprobadores-prod @wombat-poc-devsecops/seguridad
-/.pre-commit-config.yaml   @wombat-poc-devsecops/aprobadores-prod @wombat-poc-devsecops/seguridad
-/.semgrep/                 @wombat-poc-devsecops/aprobadores-prod @wombat-poc-devsecops/seguridad
-/osv-scanner.toml          @wombat-poc-devsecops/aprobadores-prod @wombat-poc-devsecops/seguridad
-/.trivyignore.yaml         @wombat-poc-devsecops/aprobadores-prod @wombat-poc-devsecops/seguridad
-/tools/                    @wombat-poc-devsecops/aprobadores-prod @wombat-poc-devsecops/seguridad
-/AGENTS.md                 @wombat-poc-devsecops/aprobadores-prod @wombat-poc-devsecops/seguridad
-/CLAUDE.md                 @wombat-poc-devsecops/aprobadores-prod @wombat-poc-devsecops/seguridad
-/.claude/                  @wombat-poc-devsecops/aprobadores-prod @wombat-poc-devsecops/seguridad
-/.cursor/                  @wombat-poc-devsecops/aprobadores-prod @wombat-poc-devsecops/seguridad
-/.cursorignore             @wombat-poc-devsecops/aprobadores-prod @wombat-poc-devsecops/seguridad
-/.grok/                    @wombat-poc-devsecops/aprobadores-prod @wombat-poc-devsecops/seguridad
-/infra/                    @wombat-poc-devsecops/aprobadores-prod @wombat-poc-devsecops/seguridad
-/plantillas/               @wombat-poc-devsecops/aprobadores-prod @wombat-poc-devsecops/seguridad
-/SECURITY.md               @wombat-poc-devsecops/aprobadores-prod @wombat-poc-devsecops/seguridad
+/.github/workflows/        @Olelife/aprobadores-prod @Olelife/seguridad
+/.github/rulesets/         @Olelife/aprobadores-prod @Olelife/seguridad
+/.github/CODEOWNERS        @Olelife/aprobadores-prod @Olelife/seguridad
+/.github/dependabot.yml    @Olelife/aprobadores-prod @Olelife/seguridad
+/.github/zizmor.yml        @Olelife/aprobadores-prod @Olelife/seguridad
+/.gitleaks.toml            @Olelife/aprobadores-prod @Olelife/seguridad
+/.semgrep/                 @Olelife/aprobadores-prod @Olelife/seguridad
+/osv-scanner.toml          @Olelife/aprobadores-prod @Olelife/seguridad
+/.trivyignore.yaml         @Olelife/aprobadores-prod @Olelife/seguridad
+/tools/                    @Olelife/aprobadores-prod @Olelife/seguridad
+/infra/                    @Olelife/aprobadores-prod @Olelife/seguridad
+/plantillas/               @Olelife/aprobadores-prod @Olelife/seguridad
+/SECURITY.md               @Olelife/aprobadores-prod @Olelife/seguridad
 
 # Ola 2 (cuando se decida): rutas sensibles de la aplicación, ajustadas a cada repositorio.
-# **/auth/                 @wombat-poc-devsecops/aprobadores-prod @wombat-poc-devsecops/seguridad
-# **/payments/             @wombat-poc-devsecops/aprobadores-prod @wombat-poc-devsecops/seguridad
-# **/webhooks/             @wombat-poc-devsecops/aprobadores-prod @wombat-poc-devsecops/seguridad
+# **/auth/                 @Olelife/aprobadores-prod @Olelife/seguridad
+# **/payments/             @Olelife/aprobadores-prod @Olelife/seguridad
+# **/webhooks/             @Olelife/aprobadores-prod @Olelife/seguridad
