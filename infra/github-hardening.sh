@@ -10,7 +10,7 @@
 #   3. Pasa el GITHUB_TOKEN por defecto a solo lectura, sólo si todos los workflows declaran
 #      `permissions:`. Sin aprobación de PRs desde Actions.
 #   4. Crea o actualiza el ruleset "proteccion-main" (.github/rulesets/main-proteccion.json):
-#      PR con 1 aprobación, CODEOWNERS en los controles, check requerido "Secrets (Gitleaks)",
+#      PR con 1 aprobación, CODEOWNERS en los controles, checks requeridos "Secrets (Gitleaks)" y "Malicious packages (OSV)",
 #      sin force push ni borrado, y bypass para el equipo BYPASS_TEAM.
 #   Si el paso 1 encuentra algo, los pasos 2 o 3 se saltean en ese repo y se dice por qué.
 #   FORCE=1 los aplica igual (rompe esos workflows: usar sólo con el equipo avisado).
