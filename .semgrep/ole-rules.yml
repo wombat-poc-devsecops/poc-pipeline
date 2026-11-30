@@ -1,0 +1,177 @@
+# Reglas Semgrep propias para patrones de riesgo vistos en los sistemas de la empresa.
+# Corren en el job "SAST (Semgrep)" junto con p/default, en modo informativo.
+# Tests: bash tools/ci/test-semgrep-rules.sh (casos en .semgrep/tests/, uno por lenguaje)
+# Son heurísticas: marcan código para revisar, no prueban una vulnerabilidad.
+rules:
+  - id: ole-identidad-desde-header-ts
+    languages: [typescript, javascript]
+    severity: ERROR
+    message: >-
+      La identidad o el tenant se toma de un header enviado por el cliente ($H). Un header no prueba
+      identidad: derivarla del token o la sesión verificados en el servidor (AGENTS.md, sección 2).
+    metadata:
+      category: security
+      cwe: "CWE-290: Authentication Bypass by Spoofing"
+    patterns:
+      - pattern-either:
+          - pattern: $REQ.headers["$H"]
+          - pattern: $REQ.header("$H")
+          - pattern: $REQ.get("$H")
+          - pattern: $REQ.headers.get("$H")
+      - metavariable-regex:
+          metavariable: $H
+          regex: (?i)^x-(user|user-id|userid|uid|tenant|tenant-id|account|account-id|customer|customer-id|client-id|role)$
+
+  - id: ole-identidad-desde-header-py
+    languages: [python]
+    severity: ERROR
+    message: >-
+      La identidad o el tenant se toma de un header enviado por el cliente ($H). Derivarla del token
+      o la sesión verificados en el servidor (AGENTS.md, sección 2).
+    metadata:
+      category: security
+      cwe: "CWE-290: Authentication Bypass by Spoofing"
+    patterns:
+      - pattern-either:
+          - pattern: $REQ.headers.get("$H", ...)
+          - pattern: $REQ.headers["$H"]
+      - metavariable-regex:
+          metavariable: $H
+          regex: (?i)^x-(user|user-id|userid|uid|tenant|tenant-id|account|account-id|customer|customer-id|client-id|role)$
+
+  # Go y Java/Spring: los servicios donde el pentest del 26-nov confirmó `x-user` sólo por
+  # presencia (errores de pq y strconv.Atoi en Go; Spring en otros). La regla de TS no los cubría.
+  - id: ole-identidad-desde-header-go
+    languages: [go]
+    severity: ERROR
+    message: >-
+      La identidad o el tenant se toma de un header enviado por el cliente ($H). Un header no prueba
+      identidad: derivarla del token o la sesión verificados en el servidor (AGENTS.md, sección 2).
+    metadata:
+      category: security
+      cwe: "CWE-290: Authentication Bypass by Spoofing"
+    patterns:
+      - pattern-either:
+          - pattern: $R.Header.Get("$H")
+          - pattern: $R.Header.Values("$H")
+          - pattern: $R.Header["$H"]
+          - pattern: $C.GetHeader("$H")
+          - pattern: $C.Get("$H")
+      - metavariable-regex:
+          metavariable: $H
+          regex: (?i)^x-(user|user-id|userid|uid|tenant|tenant-id|account|account-id|customer|customer-id|client-id|role)$
+
+  - id: ole-identidad-desde-header-java
+    languages: [java]
+    severity: ERROR
+    message: >-
+      La identidad o el tenant se toma de un header enviado por el cliente ($H). Un header no prueba
+      identidad: derivarla del token verificado (por ejemplo el principal de Spring Security)
+      (AGENTS.md, sección 2).
+    metadata:
+      category: security
+      cwe: "CWE-290: Authentication Bypass by Spoofing"
+    patterns:
+      - pattern-either:
+          - pattern: $REQ.getHeader("$H")
+          - pattern: |
+              $RET $METHOD(..., @RequestHeader("$H") $T $V, ...) { ... }
+          - pattern: |
+              $RET $METHOD(..., @RequestHeader(value = "$H", ...) $T $V, ...) { ... }
+          - pattern: |
+              $RET $METHOD(..., @RequestHeader(name = "$H", ...) $T $V, ...) { ... }
+      - metavariable-regex:
+          metavariable: $H
+          regex: (?i)^x-(user|user-id|userid|uid|tenant|tenant-id|account|account-id|customer|customer-id|client-id|role)$
+
+  - id: ole-busqueda-por-id-sin-control-de-propiedad
+    languages: [typescript, javascript]
+    severity: WARNING
+    message: >-
+      El handler busca un recurso con un ID que llega en la request y no se ve un control de
+      propiedad (usuario autenticado, dueño o tenant). Posible IDOR: verificar que quien llama sea
+      dueño del recurso o tenga permiso (AGENTS.md, sección 2).
+    metadata:
+      category: security
+      cwe: "CWE-639: Authorization Bypass Through User-Controlled Key"
+    patterns:
+      - pattern: $APP.$METHOD($PATH, ..., $HANDLER)
+      - metavariable-regex:
+          metavariable: $METHOD
+          regex: ^(get|put|patch|delete|post)$
+      - metavariable-pattern:
+          metavariable: $HANDLER
+          patterns:
+            - pattern-either:
+                - pattern: $DB.$FIND($REQ.params.$ID, ...)
+                - pattern: $DB.$FIND($REQ.query.$ID, ...)
+                - pattern: '$DB.$FIND({..., where: {..., $K: $REQ.params.$ID, ...}, ...})'
+                - pattern: '$DB.$FIND({..., where: {..., $K: $REQ.query.$ID, ...}, ...})'
+            - metavariable-regex:
+                metavariable: $FIND
+                regex: ^(findById|findByPk|findUnique|findUniqueOrThrow|findFirst|findOne|getById|update|delete|findByIdAndUpdate|findByIdAndDelete)$
+      # Se descarta si el handler muestra algún control de propiedad o de usuario autenticado.
+      - pattern-not-regex: (req|request)\.(user|auth|session)|ownerId|owner_id|tenantId|tenant_id|assertOwner|checkOwnership|authorize\(
+
+  - id: ole-webhook-sin-verificacion-de-firma
+    languages: [typescript, javascript]
+    severity: WARNING
+    message: >-
+      Endpoint de webhook ($PATH) sin una verificación de firma visible en el handler. Verificar la
+      firma del proveedor (por ejemplo constructEvent o HMAC con timingSafeEqual) antes de procesar
+      el evento (AGENTS.md, sección 2).
+    metadata:
+      category: security
+      cwe: "CWE-345: Insufficient Verification of Data Authenticity"
+    patterns:
+      - pattern: $APP.post("$PATH", ..., $HANDLER)
+      - metavariable-regex:
+          metavariable: $PATH
+          regex: (?i).*(webhook|callback|notification|ipn).*
+      - pattern-not-regex: (?i)(constructEvent|verifySignature|verifyWebhook|validateSignature|timingSafeEqual|createHmac|webhooks\.verify|\.verify\()
+
+  - id: ole-webhook-sin-verificacion-de-firma-py
+    languages: [python]
+    severity: WARNING
+    message: >-
+      Endpoint de webhook ($PATH) sin una verificación de firma visible. Verificar la firma del
+      proveedor con hmac.compare_digest o la librería oficial antes de procesar el evento.
+    metadata:
+      category: security
+      cwe: "CWE-345: Insufficient Verification of Data Authenticity"
+    patterns:
+      - pattern: |
+          @$APP.post("$PATH", ...)
+          def $FUNC(...):
+            ...
+      - metavariable-regex:
+          metavariable: $PATH
+          regex: (?i).*(webhook|callback|notification|ipn).*
+      - pattern-not-regex: (?i)(compare_digest|construct_event|verify_signature|verify_webhook|validate_signature|\.verify\()
+
+  - id: ole-jwt-decode-sin-verificar
+    languages: [typescript, javascript]
+    severity: ERROR
+    message: >-
+      jwt.decode() no verifica la firma. Usar jwt.verify() con algoritmos, emisor y audiencia
+      explícitos (AGENTS.md, sección 2).
+    metadata:
+      category: security
+      cwe: "CWE-347: Improper Verification of Cryptographic Signature"
+    pattern-either:
+      - pattern: jwt.decode(...)
+      - pattern: jsonwebtoken.decode(...)
+
+  - id: ole-jwt-sin-verificar-py
+    languages: [python]
+    severity: ERROR
+    message: >-
+      Se decodifica un JWT sin verificar la firma o aceptando el algoritmo "none". Verificar firma,
+      emisor, audiencia y vencimiento (AGENTS.md, sección 2).
+    metadata:
+      category: security
+      cwe: "CWE-347: Improper Verification of Cryptographic Signature"
+    pattern-either:
+      - pattern: 'jwt.decode(..., options={..., "verify_signature": False, ...}, ...)'
+      - pattern: 'jwt.decode(..., algorithms=[..., "none", ...], ...)'
+      - pattern: 'jwt.decode(..., verify=False, ...)'

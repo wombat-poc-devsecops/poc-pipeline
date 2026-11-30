@@ -1,0 +1,135 @@
+# Actualizaciones semanales y agrupadas para no saturar de PRs.
+# Requisitos en GitHub (Settings > Code security): activar "Dependabot alerts" y
+# "Dependabot security updates"; sin eso el grupo `security-patches` no genera PRs.
+# `cooldown` demora las actualizaciones de versión (no las de seguridad) para no tomar
+# versiones recién publicadas, que es la ventana típica de un paquete comprometido.
+#
+# Quedan activos sólo los ecosistemas que tiene todo repo que use este kit (Actions y pre-commit).
+# Los de lenguaje están comentados: descomentar SÓLO los que el repo usa. Un ecosistema sin
+# manifiesto no rompe nada, pero deja un error de Dependabot en cada corrida y acostumbra a
+# ignorar la pestaña.
+
+version: 2
+updates:
+  # 1. GitHub Actions (mantiene actualizados los SHA fijados en los workflows)
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      time: "08:00"
+      timezone: "America/Argentina/Buenos_Aires"
+    cooldown:
+      default-days: 7
+    groups:
+      github-actions:
+        patterns:
+          - "*"
+    commit-message:
+      prefix: "chore(ci)"
+
+  # 2. Hooks de pre-commit (mantiene los `rev` fijados por SHA)
+  - package-ecosystem: "pre-commit"
+    directory: "/"
+    schedule:
+      interval: "monthly"
+    commit-message:
+      prefix: "chore(pre-commit)"
+
+  # 3. Node.js / TypeScript (si hay package.json; en monorepos usar `directories`)
+  # - package-ecosystem: "npm"
+  #   directory: "/"
+  #   schedule:
+  #     interval: "weekly"
+  #     day: "monday"
+  #     time: "08:00"
+  #     timezone: "America/Argentina/Buenos_Aires"
+  #   open-pull-requests-limit: 5
+  #   cooldown:
+  #     default-days: 7
+  #     semver-major-days: 30
+  #   groups:
+  #     security-patches:
+  #       applies-to: "security-updates"
+  #       patterns:
+  #         - "*"
+  #     minor-and-patch:
+  #       applies-to: "version-updates"
+  #       update-types:
+  #         - "minor"
+  #         - "patch"
+  #   commit-message:
+  #     prefix: "chore(deps)"
+
+  # 4. Go (si hay go.mod)
+  # - package-ecosystem: "gomod"
+  #   directory: "/"
+  #   schedule:
+  #     interval: "weekly"
+  #     day: "monday"
+  #     time: "08:00"
+  #     timezone: "America/Argentina/Buenos_Aires"
+  #   open-pull-requests-limit: 5
+  #   cooldown:
+  #     default-days: 7
+  #     semver-major-days: 30
+  #   groups:
+  #     security-patches:
+  #       applies-to: "security-updates"
+  #       patterns:
+  #         - "*"
+  #   commit-message:
+  #     prefix: "chore(deps)"
+
+  # 5. Python (si hay requirements.txt, pyproject.toml o Pipfile)
+  # - package-ecosystem: "pip"
+  #   directory: "/"
+  #   schedule:
+  #     interval: "weekly"
+  #     day: "monday"
+  #     time: "08:00"
+  #     timezone: "America/Argentina/Buenos_Aires"
+  #   open-pull-requests-limit: 5
+  #   cooldown:
+  #     default-days: 7
+  #     semver-major-days: 30
+  #   groups:
+  #     security-patches:
+  #       applies-to: "security-updates"
+  #       patterns:
+  #         - "*"
+  #   commit-message:
+  #     prefix: "chore(deps)"
+
+  # 6. Java / Spring con Maven (si hay pom.xml; con Gradle usar "gradle")
+  # - package-ecosystem: "maven"
+  #   directory: "/"
+  #   schedule:
+  #     interval: "weekly"
+  #     day: "monday"
+  #     time: "08:00"
+  #     timezone: "America/Argentina/Buenos_Aires"
+  #   open-pull-requests-limit: 5
+  #   cooldown:
+  #     default-days: 7
+  #     semver-major-days: 30
+  #   groups:
+  #     security-patches:
+  #       applies-to: "security-updates"
+  #       patterns:
+  #         - "*"
+  #   commit-message:
+  #     prefix: "chore(deps)"
+
+  # 7. Dockerfiles (si hay Dockerfile)
+  # - package-ecosystem: "docker"
+  #   directory: "/"
+  #   schedule:
+  #     interval: "weekly"
+  #     day: "monday"
+  #     time: "08:00"
+  #     timezone: "America/Argentina/Buenos_Aires"
+  #   cooldown:
+  #     default-days: 7
+  #   commit-message:
+  #     prefix: "chore(docker)"

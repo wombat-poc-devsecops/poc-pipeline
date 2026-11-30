@@ -1,0 +1,81 @@
+# PLANTILLA: este archivo NO corre desde plantillas/. GitHub sólo ejecuta lo que está en
+# .github/workflows/. Moverlo ahí es una decisión explícita, aprobada por uno de los aprobadores de producción,
+# porque este workflow usa credenciales de AWS o le pega a staging.
+name: DAST Async Scan (Nuclei on Staging)
+
+# Corre fuera del camino crítico: después de un deploy exitoso a staging y cada noche.
+# Solo informa (Slack + resumen); no bloquea deploys.
+on:
+  # workflow_run es seguro acá porque el job NO hace checkout ni usa artefactos del run
+  # que lo dispara: solo escanea una URL fija definida por administradores (vars.STAGING_URL).
+  workflow_run: # zizmor: ignore[dangerous-triggers]
+    workflows: ["Secure Deploy via OIDC (Zero Static Keys)"]
+    types: [completed]
+    branches: [main]
+  schedule:
+    - cron: "0 6 * * *" # 03:00 ART
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dast-staging
+  cancel-in-progress: true
+
+jobs:
+  nuclei-dast:
+    name: Nuclei Fast DAST (Staging)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    if: ${{ github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success' }}
+    env:
+      STAGING_URL: ${{ vars.STAGING_URL }}
+    steps:
+      # No hace falta checkout: Nuclei escanea la URL, no el código.
+      - name: Validar destino
+        run: |
+          if [ -z "$STAGING_URL" ]; then echo "Falta la variable STAGING_URL"; exit 1; fi
+
+      # Versión del binario fija (no `latest`). -omit-raw evita guardar pares request/response
+      # (pueden contener cookies, tokens o datos) en el JSONL que se publica.
+      # Se quitó `default-login`: intenta credenciales por defecto contra staging y puede
+      # bloquear cuentas o generar alertas; activarlo solo de forma deliberada.
+      - name: Run Nuclei on Staging (Exposures, Misconfigs & CVEs)
+        uses: projectdiscovery/nuclei-action@32a91c0da7be14c07b0ade6c14fa0f6e78d97c9c # v3.1.0
+        with:
+          version: v3.11.1
+          cache: true
+          args: >-
+            -u ${{ vars.STAGING_URL }}
+            -severity critical,high
+            -tags misconfig,exposure,cves,takeover
+            -rate-limit 50
+            -timeout 10
+            -omit-raw
+            -silent
+            -jsonl -o nuclei-findings.jsonl
+
+      - name: Publish Summary & Notify Slack on Findings
+        if: always()
+        env:
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_SECURITY_WEBHOOK }}
+        run: |
+          echo "### Nuclei DAST - Staging" >> "$GITHUB_STEP_SUMMARY"
+          if [ -s nuclei-findings.jsonl ]; then
+            COUNT=$(wc -l < nuclei-findings.jsonl | tr -d ' ')
+            # Solo severidad, nombre, template y URL; nunca el JSON completo.
+            LINES=$(jq -r '"- [" + (.info.severity | ascii_upcase) + "] " + .info.name + " (" + ."template-id" + ") " + (."matched-at" // .host // "")' nuclei-findings.jsonl)
+            {
+              echo "Se detectaron **$COUNT** hallazgos HIGH/CRITICAL:"
+              echo "$LINES" | head -n 50
+            } >> "$GITHUB_STEP_SUMMARY"
+            if [ -n "$SLACK_WEBHOOK_URL" ]; then
+              DETAILS=$(echo "$LINES" | head -n 5)
+              jq -n --arg url "$STAGING_URL" --arg count "$COUNT" --arg details "$DETAILS" --arg run "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" \
+                '{text: ("*Alerta DAST en staging* (" + $url + ")\n" + $count + " hallazgos HIGH/CRITICAL:\n```" + $details + "```\n" + $run)}' \
+                | curl -sS -X POST -H 'Content-type: application/json' --data @- "$SLACK_WEBHOOK_URL"
+            fi
+          else
+            echo "Sin hallazgos HIGH/CRITICAL en staging." >> "$GITHUB_STEP_SUMMARY"
+          fi

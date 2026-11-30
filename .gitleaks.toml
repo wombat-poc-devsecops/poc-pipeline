@@ -1,0 +1,29 @@
+title = "Gitleaks Config - Guardrails de desarrollo asistido por IA"
+
+[extend]
+useDefault = true
+
+# Desde gitleaks v8.25.0 la allowlist global se declara como [[allowlists]] (la forma
+# [allowlist] sigue funcionando pero está deprecada).
+
+# 1. Placeholders conocidos: se ignoran en cualquier archivo.
+[[allowlists]]
+description = "Placeholders de ejemplo"
+regexTarget = "secret"
+regexes = [
+  '''^your_[a-z0-9_]*_here$''',
+  '''^changeme(_in_production)?$''',
+  '''^example_secret_token_12345$''',
+]
+
+# 2. Fixtures y mocks: solo se ignoran valores que además parezcan de prueba.
+#    No se ignora la carpeta completa: los agentes de IA suelen copiar credenciales
+#    reales a tests. Tampoco se ignora .env.example entero (solo sus placeholders, vía la regla 1).
+[[allowlists]]
+description = "Valores de prueba en fixtures y mocks"
+condition = "AND"
+paths = [
+  '''(^|/)tests?/fixtures/''',
+  '''(^|/)__mocks__/''',
+]
+stopwords = ["fake", "dummy", "test", "mock", "example"]

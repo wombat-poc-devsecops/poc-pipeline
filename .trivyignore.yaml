@@ -1,0 +1,17 @@
+# Excepciones de Trivy (formato YAML; Trivy lo marca como experimental).
+# Política: cada excepción lleva motivo (statement), alcance (paths o purls) y vencimiento
+# (expired_at, máximo 90 días). Vencida la fecha, el hallazgo vuelve a aparecer.
+# Se revisa en cada ola y lo aprueba Seguridad (CODEOWNERS).
+vulnerabilities: []
+#  - id: CVE-0000-00000
+#    purls:
+#      - "pkg:npm/paquete@1.2.3"
+#    expired_at: 2027-02-28
+#    statement: "Sin parche disponible; no se usa la función afectada. Ticket SEC-000"
+misconfigurations: []
+#  - id: AVD-DS-0002
+#    paths:
+#      - "tools/legacy/Dockerfile"
+#    expired_at: 2027-02-28
+#    statement: "Imagen heredada en retiro. Ticket SEC-000"
+secrets: []

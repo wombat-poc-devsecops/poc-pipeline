@@ -1,0 +1,79 @@
+# PLANTILLA: este archivo NO corre desde plantillas/. GitHub sólo ejecuta lo que está en
+# .github/workflows/. Moverlo ahí es una decisión explícita, aprobada por uno de los aprobadores de producción,
+# porque este workflow usa credenciales de AWS o le pega a staging.
+name: CSPM semanal (Prowler, solo lectura)
+
+# Revisión semanal de configuración de AWS con Prowler (open source), autenticada por OIDC con un
+# rol de SOLO LECTURA (SecurityAudit + ViewOnlyAccess). No modifica nada en la cuenta.
+# Dónde ponerlo: en un repositorio privado del área de Seguridad, no en cada repo de aplicación:
+# el reporte describe debilidades de la cuenta y los artifacts los ve cualquiera con acceso al repo.
+# Requisitos:
+#   - Rol creado con: ROLE_PURPOSE=audit GITHUB_ENV=audit ./infra/aws-oidc-setup.sh
+#   - Variable AWS_AUDIT_ROLE_ARN en el environment "audit" (restringido a la rama main).
+#   - Una cuenta por job; para varias cuentas, repetir el job con otro rol y otra variable.
+
+on:
+  schedule:
+    - cron: "0 9 * * 1" # lunes 09:00 UTC (06:00 en Buenos Aires)
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
+permissions: {}
+
+jobs:
+  prowler:
+    name: Prowler AWS (CRITICAL y HIGH)
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    environment: audit
+    permissions:
+      contents: read
+      id-token: write # solo para pedir el token OIDC de AWS
+    env:
+      PROWLER_VERSION: "5.52.0"
+    steps:
+      - name: Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - name: Instalar Prowler (versión fija)
+        run: python -m pip install --disable-pip-version-check "prowler==${PROWLER_VERSION}"
+
+      - name: Credenciales temporales de solo lectura (OIDC)
+        uses: aws-actions/configure-aws-credentials@45666896f5d8e0f10ae255413f3a4cdd03bdc8f5 # v6.3.1
+        with:
+          role-to-assume: ${{ vars.AWS_AUDIT_ROLE_ARN }}
+          role-session-name: gha-prowler-${{ github.run_id }}
+          role-duration-seconds: 3600 # el escaneo completo puede superar los 15 minutos
+          aws-region: us-east-1
+
+      - name: Escanear
+        run: |
+          set +e
+          prowler aws \
+            --severity critical high \
+            --output-formats csv html \
+            --output-directory prowler-out \
+            --no-banner
+          rc=$?
+          set -e
+          # 0 = sin fallas, 3 = hay controles en FAIL; cualquier otro código es un error de la herramienta.
+          if [ "$rc" -ne 0 ] && [ "$rc" -ne 3 ]; then echo "Prowler falló (código $rc)"; exit "$rc"; fi
+          {
+            echo "### Prowler AWS (CRITICAL y HIGH)"
+            fails=$(cat prowler-out/*.csv 2>/dev/null | grep -c ';FAIL;' || true)
+            echo "Controles en FAIL: ${fails}. Detalle en el artifact del run (retención 30 días)."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Guardar reporte
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: prowler-${{ github.run_id }}
+          path: prowler-out/
+          retention-days: 30
+          if-no-files-found: warn

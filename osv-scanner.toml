@@ -1,0 +1,9 @@
+# Excepciones de OSV-Scanner. Política: toda excepción lleva motivo, responsable y vencimiento
+# (effectiveUntil). Vencida la fecha, el hallazgo vuelve a aparecer. Nunca se exceptúa un aviso MAL-*
+# (paquete malicioso): ese paquete se elimina.
+# Plantilla (descomentar y completar):
+#
+# [[IgnoredVulns]]
+# id = "GHSA-xxxx-xxxx-xxxx"
+# effectiveUntil = 2027-02-28
+# reason = "Sin ruta explotable: la función afectada no se usa. Responsable: Seguridad. Ticket: SEC-000"

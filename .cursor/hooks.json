@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "hooks": {
+    "beforeShellExecution": [
+      {
+        "command": "bash tools/agents/guard-shell.sh cursor"
+      }
+    ]
+  }
+}

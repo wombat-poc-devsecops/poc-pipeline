@@ -1,0 +1,25 @@
+# Archivos que el agente de Cursor no debe leer ni indexar (además de .gitignore y de los
+# valores por defecto de Cursor, que ya excluyen .env).
+# Aclaración de la documentación de Cursor: los comandos de terminal y las herramientas MCP corren
+# fuera de este control y podrían leer estos archivos; por eso existe también el hook de shell.
+.env
+.env.*
+!.env.example
+.envrc
+*.pem
+*.key
+*.p12
+*.pfx
+*id_rsa*
+*id_ed25519*
+*credentials*.json
+*service-account*.json
+*.tfstate
+*.tfstate.*
+*.tfvars
+!*.tfvars.example
+secrets/
+.aws/
+*.sqlite
+*.sqlite3
+*.dump

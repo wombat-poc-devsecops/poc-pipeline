@@ -1,0 +1,29 @@
+# Instalación en cada máquina:
+#   pip install pre-commit   (o: brew install pre-commit)
+#   pre-commit install
+#
+# Corre sobre los archivos staged antes de cada commit. La primera ejecución descarga
+# las herramientas (puede tardar); después es de pocos segundos o menos.
+# Las versiones se fijan por SHA (`rev`) con el tag en comentario; Dependabot las mantiene
+# (ecosistema pre-commit en .github/dependabot.yml). También: `pre-commit autoupdate --freeze`.
+# El pre-commit se puede saltear (`git commit --no-verify`): el control que bloquea es el check de CI.
+
+repos:
+  - repo: https://github.com/gitleaks/gitleaks
+    rev: 83d9cd684c87d95d656c1458ef04895a7f1cbd8e # frozen: v8.30.1
+    hooks:
+      - id: gitleaks
+        name: "Gitleaks: bloquear secretos antes del commit"
+
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: 3e8a8703264a2f4a69428a0aa4dcb512790b2c8c # frozen: v6.0.0
+    hooks:
+      - id: detect-private-key
+        name: "Bloquear llaves privadas (.pem, .key, id_rsa)"
+      - id: detect-aws-credentials
+        args: ["--allow-missing-credentials"]
+        name: "Bloquear credenciales de AWS"
+      - id: check-added-large-files
+        args: ["--maxkb=2048"]
+        name: "Evitar subir dumps/binarios pesados (>2MB)"
+      - id: check-merge-conflict

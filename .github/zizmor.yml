@@ -1,0 +1,7 @@
+# Configuración de zizmor (auditoría de seguridad de workflows). Se descubre sola en .github/.
+rules:
+  unpinned-uses:
+    config:
+      policies:
+        # Toda action, propia o de terceros, se fija por SHA completo.
+        "*": hash-pin

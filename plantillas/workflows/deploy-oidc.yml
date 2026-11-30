@@ -1,0 +1,75 @@
+# PLANTILLA: este archivo NO corre desde plantillas/. GitHub sólo ejecuta lo que está en
+# .github/workflows/. Moverlo ahí es una decisión explícita, aprobada por uno de los aprobadores de producción,
+# porque este workflow usa credenciales de AWS o le pega a staging.
+name: Secure Deploy via OIDC (Zero Static Keys)
+
+# Deploy a staging con credenciales temporales de AWS por OIDC (sin access keys).
+# Para producción: un job/workflow aparte con `environment: production`, otro rol IAM
+# con su propia trust policy y el environment restringido a la rama main.
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: deploy-staging
+  cancel-in-progress: false # no cortar un deploy a la mitad
+
+env:
+  AWS_REGION: us-east-1   # Ajustar a la región real.
+  IMAGE_NAME: my-service  # Ajustar.
+
+jobs:
+  build-and-deploy:
+    name: Build, Scan & Deploy (OIDC)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    # Con environment, el claim `sub` del token es repo:...:environment:staging
+    # (la trust policy de infra/aws-oidc-setup.sh debe coincidir).
+    environment: staging
+    permissions:
+      id-token: write # pedir el JWT de OIDC
+      contents: read
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Build y escaneo ANTES de autenticarse en AWS: si algo del build está comprometido,
+      # no tiene credenciales de nube a mano.
+      - name: Build Docker Image
+        run: docker build --pull -t "${IMAGE_NAME}:${GITHUB_SHA}" .
+
+      # Bloqueo controlado por variable de repo/entorno TRIVY_IMAGE_BLOCK ('true' / 'false').
+      # Arranca en 'false' (informa) y pasa a 'true' en la Ola 2, después de revisar el ruido.
+      - name: Trivy Container Image Scan (CRITICAL con fix disponible)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: '${{ env.IMAGE_NAME }}:${{ github.sha }}'
+          format: 'table'
+          exit-code: ${{ vars.TRIVY_IMAGE_BLOCK == 'true' && '1' || '0' }}
+          ignore-unfixed: true
+          severity: 'CRITICAL'
+
+      - name: Authenticate to AWS via OIDC (sesión de 15 min)
+        uses: aws-actions/configure-aws-credentials@45666896f5d8e0f10ae255413f3a4cdd03bdc8f5 # v6.3.1
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }} # el ARN no es secreto; puede ser variable del environment
+          aws-region: ${{ env.AWS_REGION }}
+          role-duration-seconds: 900 # el valor por defecto de la acción es 1 hora
+          role-session-name: gha-${{ github.run_id }}
+          mask-aws-account-id: true
+
+      - name: Deploy Step (Ejemplo ECR / ECS)
+        run: |
+          aws sts get-caller-identity --query Arn --output text
+          # Acá va el push real a ECR y el update de ECS / Lambda.
+          # Ejemplo (ajustar):
+          #   aws ecr get-login-password | docker login --username AWS --password-stdin "$ECR_REGISTRY"
+          #   docker tag "${IMAGE_NAME}:${GITHUB_SHA}" "$ECR_REGISTRY/${IMAGE_NAME}:${GITHUB_SHA}"
+          #   docker push "$ECR_REGISTRY/${IMAGE_NAME}:${GITHUB_SHA}"
+          #   aws ecs update-service --cluster "$ECS_CLUSTER" --service "$ECS_SERVICE" --force-new-deployment

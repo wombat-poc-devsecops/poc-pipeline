@@ -1,0 +1,41 @@
+# Secretos y variables de entorno locales (NUNCA versionar)
+.env
+.env.*
+!.env.example
+
+# Llaves privadas y certificados
+*.pem
+*.key
+*.p12
+*.pfx
+*id_rsa*
+*id_ed25519*
+*credentials*.json
+*service-account*.json
+
+# Estados y variables sensibles de IaC (Terraform / Pulumi)
+*.tfstate
+*.tfstate.*
+*.tfvars
+!*.tfvars.example
+.terraform/
+
+# Caches locales de herramientas
+.cache/
+node_modules/
+__pycache__/
+.venv/
+dist/
+build/
+
+# Agregados en la revisión
+.envrc
+.aws/
+*.sqlite
+*.sqlite3
+*.dump
+gitleaks-report.json
+
+# Configuración personal de agentes de IA (no se comparte)
+.claude/settings.local.json
+CLAUDE.local.md

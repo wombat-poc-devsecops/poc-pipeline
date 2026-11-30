@@ -1,0 +1,377 @@
+name: DevSecOps PR Fast Check
+
+# Corre en cada PR hacia las ramas principales. Todos los jobs corren en paralelo.
+# Regla de bloqueo (decisión de diseño):
+#   - "Secrets (Gitleaks)" BLOQUEA desde el día 1 (es el único check que se marca como
+#     requerido en el ruleset / branch protection de main).
+#   - Trivy, Semgrep, OSV-Scanner, zizmor y el control del bundle solo INFORMAN (no son checks
+#     requeridos). Un hallazgo queda en el resumen del job; el job se pone en rojo sólo si la
+#     herramienta falló, para que el rojo signifique "no se pudo revisar". Ninguno frena el merge.
+# Tiempos: el objetivo es < 65 s de reloj por PR; hay que medirlo en los repos reales.
+# La revisión de seguridad con IA (Vercel Security Review) no es un job de este workflow: corre por
+# push desde la app de Vercel en GitHub y publica su propio check y comentarios en el PR.
+
+on:
+  pull_request:
+    branches: [main, master, develop]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+# Sin permisos por defecto; cada job pide solo lo que necesita.
+permissions: {}
+
+jobs:
+  # 1. SECRETOS (bloqueante). Binario oficial de gitleaks con checksum verificado:
+  #    no requiere licencia (gitleaks-action v2+ exige GITLEAKS_LICENSE en repos de
+  #    organizaciones) y funciona en PRs de Dependabot, que no reciben los secretos de Actions.
+  gitleaks:
+    name: Secrets (Gitleaks)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    env:
+      GITLEAKS_VERSION: "8.30.1"
+      GITLEAKS_SHA256: "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb"
+    steps:
+      - name: Checkout (historial completo para poder recorrer los commits del PR)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Instalar gitleaks (versión y checksum fijos)
+        run: |
+          set -euo pipefail
+          curl -sSfL -o /tmp/gitleaks.tar.gz \
+            "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          echo "${GITLEAKS_SHA256}  /tmp/gitleaks.tar.gz" | sha256sum -c -
+          tar -xzf /tmp/gitleaks.tar.gz -C /tmp gitleaks
+          /tmp/gitleaks version
+
+      - name: Escanear solo los commits del PR (base..head)
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          # La configuración se toma de la rama base, no del PR: así un PR no puede
+          # ampliar la allowlist de .gitleaks.toml para esconder su propio secreto.
+          if git cat-file -e "${BASE_SHA}:.gitleaks.toml" 2>/dev/null; then
+            git show "${BASE_SHA}:.gitleaks.toml" > /tmp/gitleaks-base.toml
+          else
+            printf '[extend]\nuseDefault = true\n' > /tmp/gitleaks-base.toml
+          fi
+          set +e
+          /tmp/gitleaks git . \
+            --config /tmp/gitleaks-base.toml \
+            --log-opts="${BASE_SHA}..${HEAD_SHA}" \
+            --redact \
+            --no-banner \
+            --exit-code 1 \
+            --report-format json --report-path gitleaks-report.json
+          rc=$?
+          set -e
+          echo "rc=$rc" > gitleaks-rc.txt
+          # exit 1 = secreto detectado o error de la herramienta. En los dos casos el check falla
+          # y bloquea el merge (check requerido): un error no puede dejar pasar un PR sin escanear.
+          exit "$rc"
+
+      - name: Resumen
+        if: always()
+        run: |
+          echo "### Gitleaks (commits del PR)" >> "$GITHUB_STEP_SUMMARY"
+          if ! grep -q '^rc=' gitleaks-rc.txt 2>/dev/null; then
+            echo "Gitleaks no llegó a correr (falló la instalación o el checkout): revisar el log. Esto NO significa 'sin secretos'." >> "$GITHUB_STEP_SUMMARY"
+          elif [ -s gitleaks-report.json ] && [ "$(jq 'length' gitleaks-report.json)" != "0" ]; then
+            echo "Se detectaron secretos. Detalle (redactado):" >> "$GITHUB_STEP_SUMMARY"
+            jq -r '.[] | "- `\(.RuleID)` en `\(.File)`:\(.StartLine) (commit \(.Commit[0:8]))"' gitleaks-report.json >> "$GITHUB_STEP_SUMMARY"
+            echo "" >> "$GITHUB_STEP_SUMMARY"
+            echo "Rotar la credencial aunque se borre del código: ya quedó en el historial." >> "$GITHUB_STEP_SUMMARY"
+          elif grep -q '^rc=0$' gitleaks-rc.txt; then
+            echo "Sin secretos en los commits del PR." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "Gitleaks terminó con error sin reportar secretos: revisar el log. Esto NO significa 'sin secretos'." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+  # 2. DEPENDENCIAS + IaC / DOCKER (informativo)
+  trivy:
+    name: SCA & IaC (Trivy)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Asegurar archivo de excepciones (.trivyignore.yaml)
+        run: |
+          # Si el repo no tiene excepciones, se crea un archivo vacío para no romper el escaneo.
+          [ -f .trivyignore.yaml ] || printf 'vulnerabilities: []\n' > .trivyignore.yaml
+
+      # trivy-action ya cachea la base de datos (input `cache`, activo por defecto, clave diaria).
+      # Se fija por SHA: en marzo de 2026 se reescribieron 76 tags de trivy-action con malware.
+      - name: Scan Dependencies & IaC (Dockerfile, Terraform, K8s)
+        id: trivy
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: 'fs'
+          scan-ref: '.'
+          scanners: 'vuln,misconfig'
+          severity: 'HIGH,CRITICAL'
+          ignore-unfixed: true
+          hide-progress: true
+          trivyignores: '.trivyignore.yaml'
+          format: 'table'
+          output: 'trivy-results.txt'
+          # Informativo (decisión de Ola 1: sólo los secretos frenan un PR).
+          # Ola 2, si se decide bloquear: comparar contra la rama base y frenar sólo lo NUEVO.
+          # Con '1' sobre el repo entero, un CRITICAL viejo frena cualquier PR que no lo tocó.
+          exit-code: '0'
+
+      - name: Publish Trivy Summary
+        if: always()
+        env:
+          TRIVY_OUTCOME: ${{ steps.trivy.outcome }}
+        run: |
+          echo "### Trivy (HIGH y CRITICAL con fix disponible)" >> "$GITHUB_STEP_SUMMARY"
+          if [ "$TRIVY_OUTCOME" != "success" ]; then
+            echo "Trivy no terminó correctamente ($TRIVY_OUTCOME): revisar el log. Esto NO significa 'sin hallazgos'." >> "$GITHUB_STEP_SUMMARY"
+          elif [ -s trivy-results.txt ]; then
+            echo '```text' >> "$GITHUB_STEP_SUMMARY"
+            head -c 60000 trivy-results.txt >> "$GITHUB_STEP_SUMMARY"
+            echo '```' >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "Sin hallazgos HIGH/CRITICAL." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+  # 3. PAQUETES MALICIOSOS (informativo; se recomienda pasarlo a bloqueante)
+  #    Trivy busca CVE conocidas; no detecta paquetes maliciosos nuevos ni nombres
+  #    "alucinados" registrados por un atacante. OSV-Scanner consulta la base OSV, que
+  #    incluye los avisos MAL-* de paquetes maliciosos (OpenSSF Malicious Packages).
+  osv-malicious:
+    name: Malicious packages (OSV)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    env:
+      OSV_VERSION: "2.7.1"
+      OSV_SHA256: "fb7dab19a8bd9bbe5c3189f09d4b7ee1820c9553a23bac202648a56efd2f6ee8"
+      # "true" pone el job en rojo si el PR trae un paquete con aviso MAL-*. Para que además frene el
+      # merge, sumar "Malicious packages (OSV)" como check requerido en el ruleset.
+      BLOCK_MALICIOUS: "false"
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Instalar OSV-Scanner (versión y checksum fijos)
+        run: |
+          set -euo pipefail
+          curl -sSfL -o /tmp/osv-scanner \
+            "https://github.com/google/osv-scanner/releases/download/v${OSV_VERSION}/osv-scanner_linux_amd64"
+          echo "${OSV_SHA256}  /tmp/osv-scanner" | sha256sum -c -
+          chmod +x /tmp/osv-scanner
+
+      - name: Escanear lockfiles
+        run: |
+          set +e
+          # Excepciones con vencimiento en osv-scanner.toml (si existe). Nunca se exceptúan avisos MAL-*.
+          cfg=()
+          if [ -f osv-scanner.toml ]; then cfg=(--config osv-scanner.toml); fi
+          /tmp/osv-scanner scan source -r "${cfg[@]}" --format json --output osv.json .
+          rc=$?
+          set -e
+          # 0 = sin hallazgos, 1 = hallazgos, 128 = no hay lockfiles; otro código = error de la herramienta.
+          if [ "$rc" -ne 0 ] && [ "$rc" -ne 1 ] && [ "$rc" -ne 128 ]; then
+            echo "OSV-Scanner falló (código $rc)"; exit "$rc"
+          fi
+          echo "### Paquetes maliciosos (OSV MAL-*)" >> "$GITHUB_STEP_SUMMARY"
+          if [ "$rc" -eq 128 ]; then
+            echo "No se encontraron lockfiles para analizar." >> "$GITHUB_STEP_SUMMARY"; exit 0
+          fi
+          MAL=$(jq -r '[.results[]?.packages[]? | . as $p | .vulnerabilities[]? | select(.id|startswith("MAL-")) | "- `\($p.package.name)@\($p.package.version)` (\($p.package.ecosystem)): \(.id)"] | unique | .[]' osv.json)
+          if [ -n "$MAL" ]; then
+            echo "$MAL" >> "$GITHUB_STEP_SUMMARY"
+            if [ "$BLOCK_MALICIOUS" = "true" ]; then exit 1; fi
+          else
+            echo "Sin paquetes maliciosos conocidos. (Las CVE de dependencias las informa Trivy.)" >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+  # 4. SAST DIFERENCIAL (informativo)
+  semgrep:
+    name: SAST (Semgrep)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    container:
+      # Versión fija por digest (evita :latest).
+      image: semgrep/semgrep:1.187.0@sha256:0c8dfa7aa1ca8c50233ec9110e8cd88d139dedd603d56507493f74c6f4b3e062
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # --baseline-commit necesita el merge-base; con clon superficial falla.
+          persist-credentials: false
+
+      - name: Run Semgrep Diff Scan
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          # Reglas propias (.semgrep/ole-rules.yml) tomadas de la rama base, como la config de gitleaks.
+          extra=()
+          if git cat-file -e "${BASE_SHA}:.semgrep/ole-rules.yml" 2>/dev/null; then
+            git show "${BASE_SHA}:.semgrep/ole-rules.yml" > /tmp/ole-rules.yml
+            extra=(--config /tmp/ole-rules.yml)
+          fi
+          set +e
+          # `--config auto` no funciona con métricas apagadas (Semgrep sale con código 2);
+          # se usa un ruleset explícito del registro.
+          semgrep scan \
+            --config p/default \
+            "${extra[@]}" \
+            --baseline-commit "$BASE_SHA" \
+            --severity ERROR \
+            --severity WARNING \
+            --metrics off \
+            --text --output semgrep-results.txt
+          rc=$?
+          set -e
+          echo "rc=$rc" > semgrep-rc.txt
+          # Sin --error, Semgrep devuelve 0 aunque haya hallazgos; un código distinto de 0 es un error de la herramienta.
+          if [ "$rc" -ne 0 ]; then echo "Semgrep falló (código $rc)"; exit "$rc"; fi
+
+      - name: Publish Semgrep Summary
+        if: always()
+        run: |
+          echo "### Semgrep SAST (solo cambios del PR, severidad ERROR y WARNING)" >> "$GITHUB_STEP_SUMMARY"
+          if ! grep -q '^rc=0$' semgrep-rc.txt 2>/dev/null; then
+            echo "Semgrep no terminó correctamente: revisar el log del job. Este resumen NO significa 'sin hallazgos'." >> "$GITHUB_STEP_SUMMARY"
+          elif [ -s semgrep-results.txt ]; then
+            echo '```text' >> "$GITHUB_STEP_SUMMARY"
+            head -c 60000 semgrep-results.txt >> "$GITHUB_STEP_SUMMARY"
+            echo '```' >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "Sin hallazgos de severidad ERROR o WARNING en este PR." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+  # 5. SEGURIDAD DE LOS WORKFLOWS (informativo)
+  #    zizmor detecta inyección de plantillas, permisos excesivos, actions sin fijar y triggers
+  #    peligrosos. Usa .github/zizmor.yml si existe.
+  workflow-security:
+    name: Workflows (zizmor)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    env:
+      ZIZMOR_VERSION: "1.33.1"
+      ZIZMOR_SHA256: "3e6a301c7a820a2501915f5a9de8c0486da82bdec7965f068477538a98743d43"
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Instalar zizmor (versión y checksum fijos)
+        run: |
+          set -euo pipefail
+          curl -sSfL -o /tmp/zizmor.tgz \
+            "https://github.com/zizmorcore/zizmor/releases/download/v${ZIZMOR_VERSION}/zizmor-x86_64-unknown-linux-gnu.tar.gz"
+          echo "${ZIZMOR_SHA256}  /tmp/zizmor.tgz" | sha256sum -c -
+          tar -xzf /tmp/zizmor.tgz -C /tmp zizmor
+
+      - name: Auditar workflows
+        run: |
+          echo "### Seguridad de workflows (zizmor)" >> "$GITHUB_STEP_SUMMARY"
+          if [ ! -d .github/workflows ]; then
+            echo "El repositorio no tiene workflows." >> "$GITHUB_STEP_SUMMARY"; exit 0
+          fi
+          set +e
+          /tmp/zizmor --offline --format plain .github/workflows > zizmor.txt 2>&1
+          zrc=$?
+          set -e
+          echo "zizmor (código $zrc):" >> "$GITHUB_STEP_SUMMARY"
+          echo '```text' >> "$GITHUB_STEP_SUMMARY"; head -c 30000 zizmor.txt >> "$GITHUB_STEP_SUMMARY"; echo '```' >> "$GITHUB_STEP_SUMMARY"
+          # Informativo. Códigos de zizmor: 0 = sin hallazgos, 10 a 14 = hallazgos (según severidad),
+          # otro = error de la herramienta. Los hallazgos quedan en el resumen y como aviso; el check
+          # se pone en rojo sólo si zizmor falló, para que el rojo signifique "no se pudo revisar".
+          if [ "$zrc" -ge 10 ] && [ "$zrc" -le 14 ]; then
+            echo "::warning title=zizmor::Hay hallazgos en los workflows (ver el resumen del job)"
+          elif [ "$zrc" -ne 0 ]; then
+            echo "zizmor falló (código $zrc)"; exit "$zrc"
+          fi
+
+  # 6. BUNDLE DEL FRONTEND (informativo)
+  #    Lo que el navegador descarga es público. Este job construye el frontend y revisa la salida:
+  #    source maps publicados (exponen el código fuente) y claves embebidas en el JavaScript.
+  #    Ningún escáner de código lo ve, porque la clave suele entrar por una variable de build.
+  #    Se salta solo si el repo no tiene package.json con script "build".
+  frontend-bundle:
+    name: Bundle (claves y source maps)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    env:
+      GITLEAKS_VERSION: "8.30.1"
+      GITLEAKS_SHA256: "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb"
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: ¿Hay frontend para construir?
+        id: detect
+        run: |
+          if [ -f package.json ] && jq -e '.scripts.build' package.json >/dev/null 2>&1; then
+            echo "build=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "build=false" >> "$GITHUB_OUTPUT"
+            echo "### Bundle del frontend" >> "$GITHUB_STEP_SUMMARY"
+            echo "El repo no tiene package.json con script build: no hay bundle que revisar." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Instalar gitleaks (versión y checksum fijos)
+        if: steps.detect.outputs.build == 'true'
+        run: |
+          set -euo pipefail
+          curl -sSfL -o /tmp/gitleaks.tar.gz \
+            "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          echo "${GITLEAKS_SHA256}  /tmp/gitleaks.tar.gz" | sha256sum -c -
+          tar -xzf /tmp/gitleaks.tar.gz -C /tmp gitleaks
+
+      # Sin secretos de Actions: el build usa sólo lo que está en el repo y en las variables
+      # públicas. Las claves que aparezcan acá son las que el build mete en el bundle.
+      - name: Construir
+        id: build
+        if: steps.detect.outputs.build == 'true'
+        run: |
+          set -euo pipefail
+          if [ -f pnpm-lock.yaml ]; then corepack enable && pnpm install --frozen-lockfile
+          elif [ -f yarn.lock ]; then corepack enable && yarn install --frozen-lockfile
+          else npm ci; fi
+          npm run build
+
+      - name: Revisar la salida del build
+        if: always() && steps.detect.outputs.build == 'true'
+        env:
+          BUILD_OUTCOME: ${{ steps.build.outcome }}
+          GITLEAKS_BIN: /tmp/gitleaks
+        run: |
+          if [ "$BUILD_OUTCOME" != "success" ]; then
+            echo "### Bundle del frontend" >> "$GITHUB_STEP_SUMMARY"
+            echo "El build falló ($BUILD_OUTCOME): no se pudo revisar el bundle. Esto NO significa 'sin hallazgos'." >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+          bash tools/ci/check-bundle.sh >> "$GITHUB_STEP_SUMMARY"
