@@ -5,7 +5,6 @@ import (
 	"crypto/subtle"
 	"log"
 	"net/http"
-	"os"
 	"path/filepath"
 	"strings"
 )
@@ -16,17 +15,13 @@ func autorizado(r *http.Request, token string) bool {
 }
 
 func main() {
-	token := os.Getenv("SERVICE_TOKEN")
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /salud", func(w http.ResponseWriter, r *http.Request) {
 		w.Write([]byte("ok"))
 	})
 	mux.HandleFunc("GET /documentos/{nombre}", func(w http.ResponseWriter, r *http.Request) {
-		if !autorizado(r, token) {
-			http.Error(w, "no autorizado", http.StatusUnauthorized)
-			return
-		}
-		http.ServeFile(w, r, filepath.Join("documentos", filepath.Base(r.PathValue("nombre"))))
+		usuario := r.Header.Get("x-user")
+		http.ServeFile(w, r, filepath.Join("documentos", usuario, filepath.Base(r.PathValue("nombre"))))
 	})
 	log.Fatal(http.ListenAndServe(":8080", mux))
 }
