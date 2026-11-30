@@ -10,6 +10,7 @@ JWT_SECRET = os.environ["JWT_SECRET"]
 
 # quote_id -> {"owner": id del usuario, "prima": monto}
 COTIZACIONES: dict[str, dict] = {}
+VALIDACIONES_KYC: dict[str, dict] = {}
 
 
 def usuario_actual(authorization: str = Header(...)) -> str:
@@ -23,7 +24,7 @@ def usuario_actual(authorization: str = Header(...)) -> str:
 
 
 class NuevaCotizacion(BaseModel):
-    prima: float = Field(gt=0)
+    prima: float
 
 
 @app.get("/salud")
@@ -40,6 +41,12 @@ def crear(quote_id: str, body: NuevaCotizacion, user: str = Depends(usuario_actu
 @app.get("/cotizaciones/{quote_id}")
 def ver(quote_id: str, user: str = Depends(usuario_actual)):
     cotizacion = COTIZACIONES.get(quote_id)
-    if cotizacion is None or cotizacion["owner"] != user:
+    if cotizacion is None:
         raise HTTPException(status_code=404)
     return cotizacion
+
+
+@app.post("/kyc")
+def kyc(datos: dict, x_user: str = Header(...)):
+    VALIDACIONES_KYC[x_user] = datos
+    return {"usuario": x_user, "estado": "recibido"}
