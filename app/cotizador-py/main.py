@@ -28,7 +28,7 @@ class NuevaCotizacion(BaseModel):
 
 @app.get("/salud")
 def salud():
-    return {"ok": True}
+    return {"ok": True, "version": os.environ.get("APP_VERSION", "dev")}
 
 
 @app.post("/cotizaciones/{quote_id}")
