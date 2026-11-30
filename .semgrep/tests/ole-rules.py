@@ -1,7 +1,9 @@
 # Casos de prueba para .semgrep/ole-rules.yml (no es código de la aplicación).
 import hmac
 import jwt
-from fastapi import FastAPI, Request
+from typing import Annotated
+
+from fastapi import FastAPI, Header, Request
 
 app = FastAPI()
 
@@ -13,6 +15,24 @@ async def me(request: Request):
     # ok: ole-identidad-desde-header-py
     trace = request.headers.get("x-request-id")
     return {"user": user, "trace": trace}
+
+
+@app.post("/kyc")
+# ruleid: ole-identidad-desde-header-fastapi
+def kyc(datos: dict, x_user: str = Header(...)):
+    return {"usuario": x_user}
+
+
+@app.get("/tenant")
+# ruleid: ole-identidad-desde-header-fastapi
+async def tenant(x_tenant_id: Annotated[str, Header()]):
+    return {"tenant": x_tenant_id}
+
+
+@app.get("/trace")
+# ok: ole-identidad-desde-header-fastapi
+def trace(x_request_id: str = Header(...)):
+    return {"trace": x_request_id}
 
 
 # ruleid: ole-webhook-sin-verificacion-de-firma-py
