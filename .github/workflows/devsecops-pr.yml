@@ -149,6 +149,13 @@ jobs:
           else
             echo "Sin hallazgos HIGH/CRITICAL." >> "$GITHUB_STEP_SUMMARY"
           fi
+          # Aviso visible en el PR, uno por archivo con hallazgos. El check sigue en verde (informativo);
+          # sin esto el hallazgo sólo se veía entrando al resumen de la corrida (PoC del 29-nov).
+          if [ "$TRIVY_OUTCOME" = "success" ] && [ -s trivy-results.txt ]; then
+            awk '/^=+$/ { t = prev; sub(/ \([^)]*\)$/, "", t) }
+                 /^(Total|Failures): [1-9]/ { printf "::warning file=%s,title=Trivy::%s en %s. Ver el resumen del job.\n", t, $0, t }
+                 { prev = $0 }' trivy-results.txt
+          fi
 
   # 3. PAQUETES MALICIOSOS (informativo; se recomienda pasarlo a bloqueante)
   #    Trivy busca CVE conocidas; no detecta paquetes maliciosos nuevos ni nombres
@@ -200,6 +207,8 @@ jobs:
           MAL=$(jq -r '[.results[]?.packages[]? | . as $p | .vulnerabilities[]? | select(.id|startswith("MAL-")) | "- `\($p.package.name)@\($p.package.version)` (\($p.package.ecosystem)): \(.id)"] | unique | .[]' osv.json)
           if [ -n "$MAL" ]; then
             echo "$MAL" >> "$GITHUB_STEP_SUMMARY"
+            # Aviso visible en el PR, sobre el manifiesto que trae el paquete.
+            jq -r --arg ws "${GITHUB_WORKSPACE}/" '[.results[]? | (.source.path | ltrimstr($ws)) as $f | .packages[]? | . as $p | .vulnerabilities[]? | select(.id | startswith("MAL-")) | "::warning file=\($f),title=Paquete malicioso (OSV)::\($p.package.name)@\($p.package.version) (\($p.package.ecosystem)) tiene el aviso \(.id). No instalarlo."] | unique | .[]' osv.json
             if [ "$BLOCK_MALICIOUS" = "true" ]; then exit 1; fi
           else
             echo "Sin paquetes maliciosos conocidos. (Las CVE de dependencias las informa Trivy.)" >> "$GITHUB_STEP_SUMMARY"
@@ -245,7 +254,8 @@ jobs:
             --severity ERROR \
             --severity WARNING \
             --metrics off \
-            --text --output semgrep-results.txt
+            --text --output semgrep-results.txt \
+            --json-output=semgrep.json
           rc=$?
           set -e
           echo "rc=$rc" > semgrep-rc.txt
@@ -264,6 +274,10 @@ jobs:
             echo '```' >> "$GITHUB_STEP_SUMMARY"
           else
             echo "Sin hallazgos de severidad ERROR o WARNING en este PR." >> "$GITHUB_STEP_SUMMARY"
+          fi
+          # Aviso visible en el PR, en la línea del hallazgo. El check sigue en verde (informativo).
+          if grep -q '^rc=0$' semgrep-rc.txt 2>/dev/null && [ -s semgrep.json ]; then
+            jq -r '.results[]? | "::warning file=\(.path),line=\(.start.line),title=Semgrep \(.check_id | split(".") | last)::\(.extra.message | gsub("%"; "%25") | gsub("\r"; "%0D") | gsub("\n"; "%0A"))"' semgrep.json
           fi
 
   # 5. SEGURIDAD DE LOS WORKFLOWS (informativo)
@@ -299,7 +313,7 @@ jobs:
             echo "El repositorio no tiene workflows." >> "$GITHUB_STEP_SUMMARY"; exit 0
           fi
           set +e
-          /tmp/zizmor --offline --format plain .github/workflows > zizmor.txt 2>&1
+          /tmp/zizmor --offline --color=never --format plain .github/workflows > zizmor.txt 2>&1
           zrc=$?
           set -e
           echo "zizmor (código $zrc):" >> "$GITHUB_STEP_SUMMARY"
