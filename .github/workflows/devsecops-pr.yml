@@ -5,9 +5,11 @@ name: DevSecOps PR Fast Check
 #   - "Secrets (Gitleaks)" BLOQUEA desde el día 1 (es el único check que se marca como
 #     requerido en el ruleset / branch protection de main).
 #   - Trivy, Semgrep, OSV-Scanner, zizmor y el control del bundle solo INFORMAN (no son checks
-#     requeridos). Un hallazgo queda en el resumen del job; el job se pone en rojo sólo si la
-#     herramienta falló, para que el rojo signifique "no se pudo revisar". Ninguno frena el merge.
-# Tiempos: el objetivo es < 65 s de reloj por PR; hay que medirlo en los repos reales.
+#     requeridos). Un hallazgo queda en el resumen del job y como advertencia visible en el PR; el
+#     job se pone en rojo sólo si la herramienta falló, para que el rojo signifique "no se pudo
+#     revisar". Ninguno frena el merge.
+# Tiempos (PoC del 29/30-nov): entre 53 s y 1 min 23 s de reloj por push. GitHub redondea cada job
+# al minuto: los 6 jobs cuentan ~6 minutos de Actions por push en repos privados.
 # La revisión de seguridad con IA (Vercel Security Review) no es un job de este workflow: corre por
 # push desde la app de Vercel en GitHub y publica su propio check y comentarios en el PR.
 
@@ -390,4 +392,13 @@ jobs:
             echo "El build falló ($BUILD_OUTCOME): no se pudo revisar el bundle. Esto NO significa 'sin hallazgos'." >> "$GITHUB_STEP_SUMMARY"
             exit 1
           fi
-          bash tools/ci/check-bundle.sh >> "$GITHUB_STEP_SUMMARY"
+          set +e
+          bash tools/ci/check-bundle.sh > bundle-results.md
+          brc=$?
+          set -e
+          cat bundle-results.md >> "$GITHUB_STEP_SUMMARY"
+          if [ "$brc" -ne 0 ]; then exit "$brc"; fi
+          # Aviso visible en el PR si hubo hallazgos. El check sigue en verde (informativo).
+          if ! grep -qE '^(Sin source maps, secretos ni claves embebidas en el bundle\.|No se encontró la salida del build)' bundle-results.md; then
+            echo "::warning title=Bundle::Hay source maps, secretos o claves en el bundle del frontend. Ver el resumen del job."
+          fi

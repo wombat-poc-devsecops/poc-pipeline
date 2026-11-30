@@ -19,7 +19,7 @@ secreto** (check `Secrets (Gitleaks)`). Todo lo demás informa.
 | 10 | zizmor ponía el check en rojo por cada hallazgo, aunque es informativo | Hallazgo = aviso amarillo y resumen; rojo sólo si zizmor falló. En todos los checks informativos el rojo ahora significa «no se pudo revisar» | `.github/workflows/devsecops-pr.yml` | — |
 | 11 | Ningún control miraba el bundle del frontend. El pentest del 26-nov encontró una clave en el bundle (G7) y source maps públicos (G8) | Job nuevo **«Bundle (claves y source maps)»**, informativo: construye el frontend y revisa la salida con gitleaks, busca `.map` y `sourceMappingURL`, y claves tipo `apiKey` con valor largo | `tools/ci/check-bundle.sh`, `.github/workflows/devsecops-pr.yml` | Probado con una clave UUID, un token de GitHub y un `.map` plantados: detecta los tres; carpeta limpia: sin hallazgos |
 | 12 | Nuclei armaba el resumen con `.matched`, que no existe en el JSONL (es `matched-at`) | `."matched-at" // .host` | `plantillas/workflows/dast-staging.yml` | — |
-| 13 | Dependabot tenía npm y Docker activos aunque el repo no los usara | Activos sólo Actions y pre-commit. npm, Go, Python (pip, sumado el 29-nov), Maven y Docker quedan comentados para activar según el repo | `.github/dependabot.yml` | YAML válido |
+| 13 | Dependabot tenía npm y Docker activos aunque el repo no los usara | Activos sólo Actions y pre-commit. npm, Go, Python (pip), Maven y Docker quedan comentados para activar según el repo | `.github/dependabot.yml` | YAML válido |
 | 14 | Trivy sobre el repo entero: el día que se bloquee CRITICAL, un crítico viejo frena cualquier PR | Sigue informativo. El comentario deja escrito que, si se bloquea, tiene que ser sólo lo **nuevo** contra la rama base | `.github/workflows/devsecops-pr.yml` | — |
 | 15 | `aws-oidc-setup.sh` creaba el proveedor OIDC y el rol en IAM apenas se corría, sin simulación. Y si el rol ya existía, le reemplazaba la trust policy | Simula por defecto: sólo lee y muestra lo que haría. Para aplicar pide `APPLY=1` **y** `EXPECTED_ACCOUNT_ID` igual a la cuenta de las credenciales. **Nunca modifica un rol que ya existe** (muestra la trust policy actual y la propuesta, y sale) salvo `UPDATE_EXISTING=1` | `infra/aws-oidc-setup.sh` | Con un `aws` simulado: simulación, APPLY sin cuenta, cuenta equivocada y rol existente: 0 cambios sobre roles; APPLY correcto: crea (control positivo) |
 | 16 | El deploy (`deploy-oidc.yml`) corría en cada push a main apenas se copiaba al repo, y Prowler y Nuclei quedaban programados | Los tres pasan a `plantillas/workflows/`, donde GitHub no los ejecuta. Moverlos a `.github/workflows/` es un PR que aprueba uno de los aprobadores de producción | `plantillas/workflows/*` | Lo único activo al copiar el kit es `devsecops-pr.yml`, con permisos de lectura |
@@ -28,6 +28,26 @@ secreto** (check `Secrets (Gitleaks)`). Todo lo demás informa.
 | 19 | Un agente podía correr los scripts con `APPLY=1`, o cambiar GitHub o IAM por API | El hook bloquea `APPLY=1`/`ORG_WIDE=1`/`UPDATE_EXISTING=1` en esos scripts, `gh api` con PUT/POST/PATCH/DELETE y escrituras en IAM, Organizations, SSO y KMS. Las lecturas y las simulaciones pasan. `infra/` y `plantillas/` no se editan desde Claude Code | `tools/agents/guard-shell.sh`, `.claude/settings.json` | 25 casos |
 | 20 | `.cursor/permissions.json` tenía comentarios `//`: si Cursor lo lee como JSON estricto, el archivo entero se ignora | JSON estricto; la explicación pasó a `docs/agentes-ia.md`. Suma la instrucción de no aplicar los scripts de infra ni cambiar GitHub por API | `.cursor/permissions.json`, `docs/agentes-ia.md` | `jq` valida los 4 JSON del kit |
 
+## Arreglos de la PoC (29 y 30-nov)
+
+El kit corrió en una organización de GitHub de prueba, con código inventado y un PR por caso. Lo que
+la prueba local no había mostrado:
+
+| # | Qué fallaba | Qué se cambió | Archivos | Cómo se probó |
+|---|---|---|---|---|
+| 21 | **Semgrep no corría nunca.** El paso va dentro del contenedor de Semgrep, cuyo shell es `sh`, y usaba un arreglo de bash: `syntax error: unexpected "("` en todos los PR | `set --` en lugar del arreglo | `.github/workflows/devsecops-pr.yml` | Error reproducido con `dash` antes y después; en GitHub, Semgrep pasa en todos los PR |
+| 22 | La regla de identidad desde un header no veía FastAPI (`x_user: str = Header(...)`): la falla de KYC del pentest pasaba sin aviso | Regla nueva `ole-identidad-desde-header-fastapi` | `.semgrep/ole-rules.yml`, `.semgrep/tests/ole-rules.py` | 10/10 con la imagen de Semgrep del pipeline; en GitHub marca `main.py:50` |
+| 23 | Trivy, OSV, Semgrep y el Bundle dejaban el check en verde y el hallazgo sólo en el resumen de la corrida: desde el PR no se veía | Además del resumen, una advertencia visible en el PR (sobre el archivo; Semgrep, en la línea). Siguen sin frenar | `.github/workflows/devsecops-pr.yml` | En GitHub, verificado por API en cada PR de prueba; el Bundle, en local con un bundle con source map, uno limpio y uno sin build |
+| 24 | El resumen de zizmor salía con códigos de color | `--color=never` | `.github/workflows/devsecops-pr.yml` | Mismo binario: mismo código (14) y mismos hallazgos, sin códigos |
+| 25 | Faltaba Python en Dependabot | Bloque `pip`, comentado como los demás lenguajes | `.github/dependabot.yml` | YAML válido |
+
+Lo que la PoC confirmó sin cambios: el candado de `github-hardening.sh` (sin `CONFIRM_ORG` o con otra
+organización no cambia nada; con un equipo de CODEOWNERS inexistente no aplica el ruleset), Gitleaks
+frena un PR **aunque esté aprobado**, Trivy marca una CVE crítica, OSV marca un paquete `MAL-*` (aun
+con el paquete retirado del registro), zizmor marca inyección por el título del PR, CODEOWNERS pide al
+equipo correcto, y el bypass de `seguridad` queda registrado con usuario y regla salteada
+(Settings → Rules → Insights).
+
 ## Qué puede cambiar algo en GitHub o en AWS
 
 | Archivo | Qué cambia | Candado |
@@ -35,7 +55,7 @@ secreto** (check `Secrets (Gitleaks)`). Todo lo demás informa.
 | `infra/github-hardening.sh` | Política de Actions y ruleset de los repos indicados | Simula por defecto. Aplica sólo con `APPLY=1` + `CONFIRM_ORG`. Toda la org sólo con `ORG_WIDE=1`. Un agente no lo puede aplicar |
 | `infra/aws-oidc-setup.sh` | Proveedor OIDC y un rol en IAM | Simula por defecto. Aplica sólo con `APPLY=1` + `EXPECTED_ACCOUNT_ID`. No toca roles existentes. Un agente no lo puede aplicar |
 | `plantillas/workflows/*` | Deploy con AWS, Prowler, Nuclei | No corren desde `plantillas/`. Moverlos a `.github/workflows/` es un PR con aprobación |
-| `.github/workflows/devsecops-pr.yml` | Nada: sólo lee el código y escribe el resumen del PR | `permissions: {}` y `contents: read` por job |
+| `.github/workflows/devsecops-pr.yml` | Nada: sólo lee el código y escribe el resumen y las advertencias del PR | `permissions: {}` y `contents: read` por job |
 | `.github/dependabot.yml` | Abre PRs de actualización en el mismo repo | Requiere activar Dependabot en el repo |
 | `.github/rulesets/main-proteccion.json`, `.github/CODEOWNERS` | Nada por sí solos | Se aplican con el script de arriba |
 
