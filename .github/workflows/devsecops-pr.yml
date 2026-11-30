@@ -2,12 +2,15 @@ name: DevSecOps PR Fast Check
 
 # Corre en cada PR hacia las ramas principales. Todos los jobs corren en paralelo.
 # Regla de bloqueo (decisión de diseño):
-#   - "Secrets (Gitleaks)" BLOQUEA desde el día 1 (es el único check que se marca como
-#     requerido en el ruleset / branch protection de main).
-#   - Trivy, Semgrep, OSV-Scanner, zizmor y el control del bundle solo INFORMAN (no son checks
-#     requeridos). Un hallazgo queda en el resumen del job; el job se pone en rojo sólo si la
-#     herramienta falló, para que el rojo signifique "no se pudo revisar". Ninguno frena el merge.
-# Tiempos: el objetivo es < 65 s de reloj por PR; hay que medirlo en los repos reales.
+#   - "Secrets (Gitleaks)" y "Malicious packages (OSV)" BLOQUEAN desde el día 1 (son los dos
+#     checks requeridos en el ruleset de main). OSV frena sólo por paquetes con aviso MAL-*.
+#     El equipo `seguridad` puede saltear el bloqueo con el bypass del ruleset; queda registrado.
+#   - Trivy, Semgrep, zizmor y el control del bundle solo INFORMAN (no son checks
+#     requeridos). Un hallazgo queda en el resumen del job y como advertencia visible en el PR; el
+#     job se pone en rojo sólo si la herramienta falló, para que el rojo signifique "no se pudo
+#     revisar". Ninguno frena el merge.
+# Tiempos (PoC del 29/30-nov): entre 53 s y 1 min 23 s de reloj por push. GitHub redondea cada job
+# al minuto: los 6 jobs cuentan ~6 minutos de Actions por push en repos privados.
 # La revisión de seguridad con IA (Vercel Security Review) no es un job de este workflow: corre por
 # push desde la app de Vercel en GitHub y publica su propio check y comentarios en el PR.
 
@@ -129,7 +132,7 @@ jobs:
           trivyignores: '.trivyignore.yaml'
           format: 'table'
           output: 'trivy-results.txt'
-          # Informativo (decisión de Ola 1: sólo los secretos frenan un PR).
+          # Informativo (decisión de Ola 1: sólo frenan los secretos y el malware conocido).
           # Ola 2, si se decide bloquear: comparar contra la rama base y frenar sólo lo NUEVO.
           # Con '1' sobre el repo entero, un CRITICAL viejo frena cualquier PR que no lo tocó.
           exit-code: '0'
@@ -157,7 +160,7 @@ jobs:
                  { prev = $0 }' trivy-results.txt
           fi
 
-  # 3. PAQUETES MALICIOSOS (informativo; se recomienda pasarlo a bloqueante)
+  # 3. PAQUETES MALICIOSOS (bloqueante desde el 30-nov: frena, avisa y se puede saltear con el bypass)
   #    Trivy busca CVE conocidas; no detecta paquetes maliciosos nuevos ni nombres
   #    "alucinados" registrados por un atacante. OSV-Scanner consulta la base OSV, que
   #    incluye los avisos MAL-* de paquetes maliciosos (OpenSSF Malicious Packages).
@@ -170,9 +173,11 @@ jobs:
     env:
       OSV_VERSION: "2.7.1"
       OSV_SHA256: "fb7dab19a8bd9bbe5c3189f09d4b7ee1820c9553a23bac202648a56efd2f6ee8"
-      # "true" pone el job en rojo si el PR trae un paquete con aviso MAL-*. Para que además frene el
-      # merge, sumar "Malicious packages (OSV)" como check requerido en el ruleset.
-      BLOCK_MALICIOUS: "false"
+      # "true" pone el job en rojo si el repo trae un paquete con aviso MAL-*; como el check es
+      # requerido en el ruleset, el PR no se puede mergear. Mira todo el repo: si un paquete que ya
+      # estaba en main pasa a ser malware, frena todos los PR hasta sacarlo (o hasta un bypass).
+      # Un error de la herramienta también frena, igual que con Gitleaks. "false" lo vuelve informativo.
+      BLOCK_MALICIOUS: "true"
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -390,4 +395,13 @@ jobs:
             echo "El build falló ($BUILD_OUTCOME): no se pudo revisar el bundle. Esto NO significa 'sin hallazgos'." >> "$GITHUB_STEP_SUMMARY"
             exit 1
           fi
-          bash tools/ci/check-bundle.sh >> "$GITHUB_STEP_SUMMARY"
+          set +e
+          bash tools/ci/check-bundle.sh > bundle-results.md
+          brc=$?
+          set -e
+          cat bundle-results.md >> "$GITHUB_STEP_SUMMARY"
+          if [ "$brc" -ne 0 ]; then exit "$brc"; fi
+          # Aviso visible en el PR si hubo hallazgos. El check sigue en verde (informativo).
+          if ! grep -qE '^(Sin source maps, secretos ni claves embebidas en el bundle\.|No se encontró la salida del build)' bundle-results.md; then
+            echo "::warning title=Bundle::Hay source maps, secretos o claves en el bundle del frontend. Ver el resumen del job."
+          fi

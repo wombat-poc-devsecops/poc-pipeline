@@ -6,7 +6,9 @@ Kit para copiar en los repositorios. El equipo desarrolla con agentes de IA (Cur
 Grok) y necesita velocidad de entrega sin abrir brechas críticas. Alcance: **solo seguridad**.
 
 Regla de diseño: **ningún PR se bloquea salvo por un secreto detectado** (check
-`Secrets (Gitleaks)`); el resto de los controles informa. La revisión de seguridad con IA la hace
+`Secrets (Gitleaks)`) **o un paquete catalogado como malware** (check `Malicious packages (OSV)`,
+avisos `MAL-*`); el resto de los controles informa. Los dos bloqueos se pueden saltear con el bypass
+del equipo `seguridad`, que queda registrado. La revisión de seguridad con IA la hace
 **Vercel Security Review** en cada push.
 
 ## Archivos, propósito y ola
@@ -28,9 +30,9 @@ Regla de diseño: **ningún PR se bloquea salvo por un secreto detectado** (chec
 | `.pre-commit-config.yaml` | Gitleaks y detección de llaves antes de cada commit | 1 |
 | `.gitleaks.toml` | Allowlist acotada para placeholders y fixtures | 1 |
 | `.gitignore` | `.env`, llaves, estados de Terraform, configuración personal de agentes | 1 |
-| `.github/workflows/devsecops-pr.yml` | PR en paralelo: Gitleaks (bloquea) + Trivy, OSV, Semgrep, zizmor y bundle del frontend (informan) | 1 y 2 |
+| `.github/workflows/devsecops-pr.yml` | PR en paralelo: Gitleaks y OSV (bloquean) + Trivy, Semgrep, zizmor y bundle del frontend (informan) | 1 y 2 |
 | `tools/ci/check-bundle.sh` | Revisa la salida del build: source maps publicados, secretos y claves de API embebidas | 1 |
-| `.github/rulesets/main-proteccion.json` | Ruleset de `main`: PR con 1 aprobación y CODEOWNERS, check `Secrets (Gitleaks)`, sin force push ni borrado, bypass auditado para el equipo `seguridad` | 1 |
+| `.github/rulesets/main-proteccion.json` | Ruleset de `main`: PR con 1 aprobación y CODEOWNERS, checks `Secrets (Gitleaks)` y `Malicious packages (OSV)`, sin force push ni borrado, bypass auditado para el equipo `seguridad` | 1 |
 | `.github/CODEOWNERS` | Aprueba uno de `@Olelife/aprobadores-prod` (Demian, Pablo, Wadi y Lautaro), como hoy. En los controles del pipeline también puede aprobar Felipe, y Seguridad recibe el aviso | 1 |
 | `.github/pull_request_template.md` | Checklist breve de seguridad y declaración de dependencias nuevas | 1 |
 | `.github/zizmor.yml` | zizmor: toda action fijada por SHA | 1 |
@@ -51,8 +53,8 @@ Regla de diseño: **ningún PR se bloquea salvo por un secreto detectado** (chec
 ## Escáneres: núcleo y fase 2
 
 Son 9 escáneres más un control del bundle. Cada PR pasa por 7 checks en paralelo (Gitleaks,
-Vercel Security Review, Semgrep, Trivy, OSV-Scanner, zizmor y bundle del frontend) y solo Gitleaks
-bloquea. En los checks que informan, el rojo significa que la herramienta falló, no que encontró algo.
+Vercel Security Review, Semgrep, Trivy, OSV-Scanner, zizmor y bundle del frontend) y sólo Gitleaks
+y OSV (malware conocido) bloquean. En los checks que informan, el rojo significa que la herramienta falló, no que encontró algo.
 
 | Parte | Escáner | Cuándo corre | Bloquea |
 |---|---|---|---|
@@ -62,7 +64,7 @@ bloquea. En los checks que informan, el rojo significa que la herramienta falló
 | Núcleo | Bundle del frontend (gitleaks + source maps) | PR | No |
 | Núcleo | Semgrep | PR | No |
 | Núcleo | Trivy (dependencias, IaC e imagen) | PR y deploy | No; en la Ola 2, `CRITICAL` con parche |
-| Núcleo | OSV-Scanner (paquetes maliciosos) | PR | No; en la Ola 2, paquetes maliciosos |
+| Núcleo | OSV-Scanner (paquetes maliciosos) | PR | Sí (merge), sólo avisos `MAL-*` |
 | Núcleo | Dependabot | Semanal | No, abre PRs |
 | Fase 2 | Nuclei | Nightly | No, alerta |
 | Fase 2 | Prowler | Semanal | No, reporte |
@@ -111,8 +113,8 @@ decisión de Ingeniería y no forma parte de este kit.
 
 ### Ola 2 (semanas 2 y 3)
 
-- Trivy, OSV, Semgrep (con `.semgrep/ole-rules.yml`) y zizmor informan durante 10
-  días; después se decide qué bloquea (recomendado: `CRITICAL` con parche y paquetes maliciosos).
+- Trivy, Semgrep (con `.semgrep/ole-rules.yml`) y zizmor informan durante 10 días; después se
+  decide si bloquea algo más (recomendado: `CRITICAL` con parche). El malware ya bloquea.
 - Excepciones solo en `osv-scanner.toml` y `.trivyignore.yaml`, con motivo y vencimiento.
 - Probar las reglas propias:
   ```bash
