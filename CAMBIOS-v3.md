@@ -50,16 +50,53 @@ con el paquete retirado del registro), zizmor marca inyección por el título de
 equipo correcto, y el bypass de `seguridad` queda registrado con usuario y regla salteada
 (Settings → Rules → Insights).
 
+## Sin controles locales (30-nov, decisión de Felipe)
+
+El kit ya no toca las máquinas de los devs: todo corre en GitHub, desde que se abre el PR.
+
+**Salieron:** `AGENTS.md`, `CLAUDE.md`, `.claude/`, `.cursor/`, `.cursorignore`, `.grok/`,
+`tools/agents/` (el hook de comandos y sus 25 pruebas), `docs/agentes-ia.md`,
+`.pre-commit-config.yaml` y `docs/devsecops-vibe-coding-esquema.html` (el esquema original, que ya
+estaba desactualizado; la versión al día es la página web del kit).
+
+**Se ajustaron:** `README.md` (archivos y puesta en marcha sin los pasos de agentes y pre-commit),
+`.github/CODEOWNERS` (sin las rutas que salieron), `.github/dependabot.yml` (sin el ecosistema
+`pre-commit`), los mensajes de `.semgrep/ole-rules.yml` y `tools/ci/check-bundle.sh` (ya no remiten
+a `AGENTS.md`). `.gitignore` sigue dejando afuera la configuración personal de los agentes.
+
+**Lo que se pierde:**
+- Un secreto commiteado llega a GitHub antes de que Gitleaks lo frene en el PR. Igual hay que
+  rotarlo: ya quedó en el historial de la rama.
+- Nada controla lo que un agente hace en la máquina fuera de git: leer un `.env`, borrar archivos o
+  correr comandos contra AWS. Eso queda en la configuración de cada herramienta y en los permisos
+  de las credenciales que usa cada dev.
+- Los scripts de `infra/` siguen pidiendo `APPLY=1` y la confirmación, pero ya no hay un hook que
+  impida que un agente los corra.
+
 ## Qué puede cambiar algo en GitHub o en AWS
 
 | Archivo | Qué cambia | Candado |
 |---|---|---|
-| `infra/github-hardening.sh` | Política de Actions y ruleset de los repos indicados | Simula por defecto. Aplica sólo con `APPLY=1` + `CONFIRM_ORG`. Toda la org sólo con `ORG_WIDE=1`. Un agente no lo puede aplicar |
-| `infra/aws-oidc-setup.sh` | Proveedor OIDC y un rol en IAM | Simula por defecto. Aplica sólo con `APPLY=1` + `EXPECTED_ACCOUNT_ID`. No toca roles existentes. Un agente no lo puede aplicar |
+| `infra/github-hardening.sh` | Política de Actions y ruleset de los repos indicados | Simula por defecto. Aplica sólo con `APPLY=1` + `CONFIRM_ORG`. Toda la org sólo con `ORG_WIDE=1` |
+| `infra/aws-oidc-setup.sh` | Proveedor OIDC y un rol en IAM | Simula por defecto. Aplica sólo con `APPLY=1` + `EXPECTED_ACCOUNT_ID`. No toca roles existentes |
 | `plantillas/workflows/*` | Deploy con AWS, Prowler, Nuclei | No corren desde `plantillas/`. Moverlos a `.github/workflows/` es un PR con aprobación |
 | `.github/workflows/devsecops-pr.yml` | Nada: sólo lee el código y escribe el resumen y las advertencias del PR | `permissions: {}` y `contents: read` por job |
 | `.github/dependabot.yml` | Abre PRs de actualización en el mismo repo | Requiere activar Dependabot en el repo |
 | `.github/rulesets/main-proteccion.json`, `.github/CODEOWNERS` | Nada por sí solos | Se aplican con el script de arriba |
+
+## Bypass para los dos equipos (30-nov, decisión de Felipe)
+
+En una emergencia pueden saltear las reglas de `main` los cuatro aprobadores (`aprobadores-prod`) y
+Seguridad (`seguridad`), no sólo Seguridad. `infra/github-hardening.sh` toma la lista de
+`BYPASS_TEAMS` (por defecto `aprobadores-prod seguridad`) y no aplica el ruleset si falta un equipo.
+
+Al probarlo aparecieron tres defectos del script, ya arreglados:
+
+- Con un equipo inexistente, `gh api` deja el JSON del error en stdout y el script lo tomaba como id:
+  no frenaba. Ahora sólo acepta un número, y con `APPLY=1` corta antes de tocar nada (probado).
+- La búsqueda del ruleset existente tenía el mismo problema: ahora, si no puede leerlo, no aplica.
+- En Git Bash (Windows), la expresión de jq que lista los workflows llegaba rota y la revisión del
+  paso 1 quedaba vacía sin avisar. Ahora usa `endswith` y lee los workflows en cualquier sistema.
 
 ## Lo que sigue abierto
 
@@ -67,8 +104,5 @@ equipo correcto, y el bypass de `seguridad` queda registrado con usuario y regla
   primas negativas) son de lógica de negocio. Las reglas de Semgrep marcan el patrón de header, pero
   ninguna herramienta determinista las encuentra enteras. Depende de Vercel Security Review, sin
   tasa de detección medida: se mide en la PoC.
-- `docs/devsecops-vibe-coding-esquema.html` (el esquema original) quedó como estaba. Desactualizado
-  en: «6 checks» (ahora son 7), CODEOWNERS en rutas sensibles (ahora sólo controles) y el bypass
-  (ahora existe). La versión al día es la página web del kit v3, que se publica junto con este .zip.
 - `REVIEW.md` es la revisión del v1 y habla de una carpeta `corrected/` que ya no existe. Se deja
   como registro histórico.

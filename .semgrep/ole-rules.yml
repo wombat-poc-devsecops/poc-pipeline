@@ -8,7 +8,7 @@ rules:
     severity: ERROR
     message: >-
       La identidad o el tenant se toma de un header enviado por el cliente ($H). Un header no prueba
-      identidad: derivarla del token o la sesión verificados en el servidor (AGENTS.md, sección 2).
+      identidad: derivarla del token o la sesión verificados en el servidor.
     metadata:
       category: security
       cwe: "CWE-290: Authentication Bypass by Spoofing"
@@ -27,7 +27,7 @@ rules:
     severity: ERROR
     message: >-
       La identidad o el tenant se toma de un header enviado por el cliente ($H). Derivarla del token
-      o la sesión verificados en el servidor (AGENTS.md, sección 2).
+      o la sesión verificados en el servidor.
     metadata:
       category: security
       cwe: "CWE-290: Authentication Bypass by Spoofing"
@@ -46,7 +46,7 @@ rules:
     severity: ERROR
     message: >-
       La identidad o el tenant se toma de un header enviado por el cliente ($P). Derivarla del token
-      o la sesión verificados en el servidor (AGENTS.md, sección 2).
+      o la sesión verificados en el servidor.
     metadata:
       category: security
       cwe: "CWE-290: Authentication Bypass by Spoofing"
@@ -73,7 +73,7 @@ rules:
     severity: ERROR
     message: >-
       La identidad o el tenant se toma de un header enviado por el cliente ($H). Un header no prueba
-      identidad: derivarla del token o la sesión verificados en el servidor (AGENTS.md, sección 2).
+      identidad: derivarla del token o la sesión verificados en el servidor.
     metadata:
       category: security
       cwe: "CWE-290: Authentication Bypass by Spoofing"
@@ -93,8 +93,7 @@ rules:
     severity: ERROR
     message: >-
       La identidad o el tenant se toma de un header enviado por el cliente ($H). Un header no prueba
-      identidad: derivarla del token verificado (por ejemplo el principal de Spring Security)
-      (AGENTS.md, sección 2).
+      identidad: derivarla del token verificado (por ejemplo el principal de Spring Security).
     metadata:
       category: security
       cwe: "CWE-290: Authentication Bypass by Spoofing"
@@ -117,7 +116,7 @@ rules:
     message: >-
       El handler busca un recurso con un ID que llega en la request y no se ve un control de
       propiedad (usuario autenticado, dueño o tenant). Posible IDOR: verificar que quien llama sea
-      dueño del recurso o tenga permiso (AGENTS.md, sección 2).
+      dueño del recurso o tenga permiso.
     metadata:
       category: security
       cwe: "CWE-639: Authorization Bypass Through User-Controlled Key"
@@ -146,7 +145,7 @@ rules:
     message: >-
       Endpoint de webhook ($PATH) sin una verificación de firma visible en el handler. Verificar la
       firma del proveedor (por ejemplo constructEvent o HMAC con timingSafeEqual) antes de procesar
-      el evento (AGENTS.md, sección 2).
+      el evento.
     metadata:
       category: security
       cwe: "CWE-345: Insufficient Verification of Data Authenticity"
@@ -181,7 +180,7 @@ rules:
     severity: ERROR
     message: >-
       jwt.decode() no verifica la firma. Usar jwt.verify() con algoritmos, emisor y audiencia
-      explícitos (AGENTS.md, sección 2).
+      explícitos.
     metadata:
       category: security
       cwe: "CWE-347: Improper Verification of Cryptographic Signature"
@@ -194,7 +193,7 @@ rules:
     severity: ERROR
     message: >-
       Se decodifica un JWT sin verificar la firma o aceptando el algoritmo "none". Verificar firma,
-      emisor, audiencia y vencimiento (AGENTS.md, sección 2).
+      emisor, audiencia y vencimiento.
     metadata:
       category: security
       cwe: "CWE-347: Improper Verification of Cryptographic Signature"

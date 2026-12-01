@@ -4,7 +4,9 @@
   "enforcement": "active",
   "conditions": {
     "ref_name": {
-      "include": ["~DEFAULT_BRANCH"],
+      "include": [
+        "~DEFAULT_BRANCH"
+      ],
       "exclude": []
     }
   },
@@ -13,11 +15,20 @@
       "actor_type": "Team",
       "actor_id": null,
       "bypass_mode": "always"
+    },
+    {
+      "actor_type": "Team",
+      "actor_id": null,
+      "bypass_mode": "always"
     }
   ],
   "rules": [
-    { "type": "deletion" },
-    { "type": "non_fast_forward" },
+    {
+      "type": "deletion"
+    },
+    {
+      "type": "non_fast_forward"
+    },
     {
       "type": "pull_request",
       "parameters": {
@@ -34,8 +45,14 @@
         "strict_required_status_checks_policy": false,
         "do_not_enforce_on_create": false,
         "required_status_checks": [
-          { "context": "Secrets (Gitleaks)", "integration_id": 15368 },
-          { "context": "Malicious packages (OSV)", "integration_id": 15368 }
+          {
+            "context": "Secrets (Gitleaks)",
+            "integration_id": 15368
+          },
+          {
+            "context": "Malicious packages (OSV)",
+            "integration_id": 15368
+          }
         ]
       }
     }

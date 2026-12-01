@@ -84,7 +84,7 @@ keys=$(grep -rnoEIi --include='*.js' --include='*.mjs' --include='*.html' --incl
   "${found[@]}" 2>/dev/null | head -n 50)
 if [ -n "$keys" ]; then
   hits=$((hits + 1))
-  echo "**Claves de API embebidas.** Si es una clave pública de frontend, confirmar que no da escritura ni datos de otros clientes (AGENTS.md, sección 2). Si no es pública, rotarla."
+  echo "**Claves de API embebidas.** Si es una clave pública de frontend, confirmar que no da escritura ni datos de otros clientes. Si no es pública, rotarla."
   # Se muestra archivo y nombre de la clave, nunca el valor.
   printf '%s\n' "$keys" | sed -E 's/^([^:]+):([0-9]+):([A-Za-z_-]+).*/- `\1`:\2 (`\3`)/' | sort -u
   echo ""
