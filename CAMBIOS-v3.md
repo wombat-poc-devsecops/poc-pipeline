@@ -84,6 +84,20 @@ a `AGENTS.md`). `.gitignore` sigue dejando afuera la configuración personal de 
 | `.github/dependabot.yml` | Abre PRs de actualización en el mismo repo | Requiere activar Dependabot en el repo |
 | `.github/rulesets/main-proteccion.json`, `.github/CODEOWNERS` | Nada por sí solos | Se aplican con el script de arriba |
 
+## Bypass para los dos equipos (30-nov, decisión de Felipe)
+
+En una emergencia pueden saltear las reglas de `main` los cuatro aprobadores (`aprobadores-prod`) y
+Seguridad (`seguridad`), no sólo Seguridad. `infra/github-hardening.sh` toma la lista de
+`BYPASS_TEAMS` (por defecto `aprobadores-prod seguridad`) y no aplica el ruleset si falta un equipo.
+
+Al probarlo aparecieron tres defectos del script, ya arreglados:
+
+- Con un equipo inexistente, `gh api` deja el JSON del error en stdout y el script lo tomaba como id:
+  no frenaba. Ahora sólo acepta un número, y con `APPLY=1` corta antes de tocar nada (probado).
+- La búsqueda del ruleset existente tenía el mismo problema: ahora, si no puede leerlo, no aplica.
+- En Git Bash (Windows), la expresión de jq que lista los workflows llegaba rota y la revisión del
+  paso 1 quedaba vacía sin avisar. Ahora usa `endswith` y lee los workflows en cualquier sistema.
+
 ## Lo que sigue abierto
 
 - **Las 4 altas del pentest** (`quoteId` como llave, KYC con `x-user` arbitrario, ficheros sin auth,

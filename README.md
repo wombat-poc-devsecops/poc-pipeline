@@ -11,7 +11,7 @@ controles empiezan cuando se abre el PR, sea el código de una persona o de un a
 Regla de diseño: **ningún PR se bloquea salvo por un secreto detectado** (check
 `Secrets (Gitleaks)`) **o un paquete catalogado como malware** (check `Malicious packages (OSV)`,
 avisos `MAL-*`); el resto de los controles informa. Los dos bloqueos se pueden saltear con el bypass
-del equipo `seguridad`, que queda registrado. La revisión de seguridad con IA la hace
+de los equipos `aprobadores-prod` y `seguridad`, que queda registrado. La revisión de seguridad con IA la hace
 **Vercel Security Review** en cada push.
 
 ## Archivos, propósito y ola
@@ -22,7 +22,7 @@ del equipo `seguridad`, que queda registrado. La revisión de seguridad con IA l
 | `.gitignore` | `.env`, llaves, estados de Terraform y configuración personal de agentes fuera del repo | 1 |
 | `.github/workflows/devsecops-pr.yml` | PR en paralelo: Gitleaks y OSV (bloquean) + Trivy, Semgrep, zizmor y bundle del frontend (informan) | 1 y 2 |
 | `tools/ci/check-bundle.sh` | Revisa la salida del build: source maps publicados, secretos y claves de API embebidas | 1 |
-| `.github/rulesets/main-proteccion.json` | Ruleset de `main`: PR con 1 aprobación y CODEOWNERS, checks `Secrets (Gitleaks)` y `Malicious packages (OSV)`, sin force push ni borrado, bypass auditado para el equipo `seguridad` | 1 |
+| `.github/rulesets/main-proteccion.json` | Ruleset de `main`: PR con 1 aprobación y CODEOWNERS, checks `Secrets (Gitleaks)` y `Malicious packages (OSV)`, sin force push ni borrado, bypass auditado para los equipos `aprobadores-prod` y `seguridad` | 1 |
 | `.github/CODEOWNERS` | Aprueba uno de `@Olelife/aprobadores-prod` (Demian, Pablo, Wadi y Lautaro), como hoy. En los controles del pipeline también puede aprobar Felipe, y Seguridad recibe el aviso | 1 |
 | `.github/pull_request_template.md` | Checklist breve de seguridad y declaración de dependencias nuevas | 1 |
 | `.github/zizmor.yml` | zizmor: toda action fijada por SHA | 1 |
@@ -77,7 +77,7 @@ decisión de Ingeniería y no forma parte de este kit.
    `.github/workflows/` a propósito: el deploy se adapta al de cada repo, y Nuclei y Prowler van en
    el repo de Seguridad. Crear en la organización `Olelife` dos equipos, con escritura en el repo:
    `aprobadores-prod` (Demian, Pablo, Wadi y Lautaro: los que hoy aprueban un PR a producción) y
-   `seguridad` (Demian y Felipe, que además pueden usar el bypass del ruleset en una emergencia).
+   `seguridad` (Demian y Felipe). Los dos equipos pueden usar el bypass del ruleset en una emergencia.
    Si falta alguno, el script no aplica el ruleset. Descomentar en `.github/dependabot.yml` los ecosistemas del repo.
 2. **GitHub** (en repos privados, los rulesets requieren GitHub Team o superior):
    ```bash

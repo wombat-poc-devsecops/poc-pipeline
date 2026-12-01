@@ -6,7 +6,8 @@
 # Equipos a crear en la organización Olelife ANTES de aplicar el ruleset, con escritura en el repo
 # (infra/github-hardening.sh no aplica el ruleset si falta alguno, porque frenaría todos los PRs):
 #   @Olelife/aprobadores-prod -> Demian, Pablo, Wadi y Lautaro: los que hoy aprueban un PR a producción.
-#   @Olelife/seguridad        -> Demian y Felipe. También es el equipo que puede usar el bypass.
+#   @Olelife/seguridad        -> Demian y Felipe.
+#   Los dos equipos pueden usar el bypass del ruleset en una emergencia; queda registrado.
 #
 # Ola 1:
 #   - Un PR de producto: lo aprueba uno de los cuatro, como hoy. Seguridad no recibe nada.

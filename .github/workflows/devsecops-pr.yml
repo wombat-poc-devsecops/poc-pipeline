@@ -4,7 +4,8 @@ name: DevSecOps PR Fast Check
 # Regla de bloqueo (decisión de diseño):
 #   - "Secrets (Gitleaks)" y "Malicious packages (OSV)" BLOQUEAN desde el día 1 (son los dos
 #     checks requeridos en el ruleset de main). OSV frena sólo por paquetes con aviso MAL-*.
-#     El equipo `seguridad` puede saltear el bloqueo con el bypass del ruleset; queda registrado.
+#     Los equipos `aprobadores-prod` y `seguridad` pueden saltear el bloqueo con el bypass del
+#     ruleset; queda registrado.
 #   - Trivy, Semgrep, zizmor y el control del bundle solo INFORMAN (no son checks
 #     requeridos). Un hallazgo queda en el resumen del job y como advertencia visible en el PR; el
 #     job se pone en rojo sólo si la herramienta falló, para que el rojo signifique "no se pudo

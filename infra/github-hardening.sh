@@ -11,17 +11,18 @@
 #      `permissions:`. Sin aprobación de PRs desde Actions.
 #   4. Crea o actualiza el ruleset "proteccion-main" (.github/rulesets/main-proteccion.json):
 #      PR con 1 aprobación, CODEOWNERS en los controles, checks requeridos "Secrets (Gitleaks)" y "Malicious packages (OSV)",
-#      sin force push ni borrado, y bypass para el equipo BYPASS_TEAM.
+#      sin force push ni borrado, y bypass para los equipos de BYPASS_TEAMS.
 #   Si el paso 1 encuentra algo, los pasos 2 o 3 se saltean en ese repo y se dice por qué.
 #   FORCE=1 los aplica igual (rompe esos workflows: usar sólo con el equipo avisado).
 #
 # La política para toda la organización (los 185 repos de una vez) NO corre por defecto.
 # Se pide aparte con ORG_WIDE=1, y sólo tiene sentido cuando todos los repos pasan el paso 1.
 #
-# Bypass del ruleset: el equipo BYPASS_TEAM (por defecto `seguridad`: Demian y Felipe) puede
-# saltear las reglas en una emergencia. Cada salteo queda en el log de auditoría de la organización
-# (acción `protected_branch.policy_override` / eventos de rulesets) y se revisa cada semana.
-# El equipo tiene que existir antes de aplicar; si no, el script no aplica el ruleset.
+# Bypass del ruleset: los equipos de BYPASS_TEAMS (por defecto `aprobadores-prod`: Demian, Pablo,
+# Wadi y Lautaro; y `seguridad`: Demian y Felipe) pueden saltear las reglas en una emergencia.
+# Cada salteo queda en el log de auditoría de la organización (acción
+# `protected_branch.policy_override` / eventos de rulesets) y se revisa cada semana.
+# Los equipos tienen que existir antes de aplicar; si falta uno, el script no aplica el ruleset.
 #
 # Por defecto NO cambia nada (muestra lo que haría). Para aplicar: APPLY=1 y CONFIRM_ORG con el
 # nombre de la organización. El ruleset no se aplica en un repo donde falte algún equipo de CODEOWNERS.
@@ -40,7 +41,7 @@ REPOS="${REPOS:-}"
 APPLY="${APPLY:-0}"
 FORCE="${FORCE:-0}"
 ORG_WIDE="${ORG_WIDE:-0}"
-BYPASS_TEAM="${BYPASS_TEAM:-seguridad}"
+BYPASS_TEAMS="${BYPASS_TEAMS:-aprobadores-prod seguridad}"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 RULESET_FILE="${RULESET_FILE:-${SCRIPT_DIR}/../.github/rulesets/main-proteccion.json}"
 
@@ -91,23 +92,32 @@ if [ -z "$REPOS" ]; then
 fi
 
 # ---------------------------------------------------------------------------------------------
-# Ruleset con el equipo de bypass resuelto
+# Ruleset con los equipos de bypass resueltos
 # ---------------------------------------------------------------------------------------------
-team_id=$(gh api "orgs/${GITHUB_ORG}/teams/${BYPASS_TEAM}" --jq '.id' 2>/dev/null || true)
-RULESET_TMP="$(mktemp)"
-trap 'rm -f "$RULESET_TMP"' EXIT
-if [ -n "$team_id" ]; then
-  jq --argjson id "$team_id" '.bypass_actors = [.bypass_actors[] | select(.actor_type == "Team") | .actor_id = $id]' \
-    "$RULESET_FILE" > "$RULESET_TMP"
-  echo "== Bypass del ruleset: equipo ${BYPASS_TEAM} (id ${team_id})"
-else
+bypass_ids=""
+missing=""
+for t in $BYPASS_TEAMS; do
+  # gh api escribe el JSON del error en stdout cuando el equipo no existe: sólo vale un número.
+  tid=$(gh api "orgs/${GITHUB_ORG}/teams/${t}" --jq '.id' 2>/dev/null || true)
+  if [[ "$tid" =~ ^[0-9]+$ ]]; then
+    bypass_ids="${bypass_ids:+${bypass_ids},}${tid}"
+    echo "== Bypass del ruleset: equipo ${t} (id ${tid})"
+  else
+    missing="${missing} ${t}"
+  fi
+done
+if [ -n "$missing" ]; then
   if [ "$APPLY" = "1" ]; then
-    echo "No existe el equipo ${GITHUB_ORG}/${BYPASS_TEAM}. Crearlo antes (o definir BYPASS_TEAM)."
+    echo "No existe en ${GITHUB_ORG} el equipo:${missing}. Crearlo antes (o ajustar BYPASS_TEAMS)."
     exit 1
   fi
-  echo "== Aviso: no existe el equipo ${BYPASS_TEAM}; en la simulación el ruleset va sin bypass."
-  jq '.bypass_actors = []' "$RULESET_FILE" > "$RULESET_TMP"
+  echo "== Aviso: no existe el equipo:${missing}; en la simulación el ruleset va sin su bypass."
 fi
+RULESET_TMP="$(mktemp)"
+trap 'rm -f "$RULESET_TMP"' EXIT
+jq --argjson ids "[${bypass_ids}]" \
+  '.bypass_actors = [$ids[] | {actor_type: "Team", actor_id: ., bypass_mode: "always"}]' \
+  "$RULESET_FILE" > "$RULESET_TMP"
 name=$(jq -r '.name' "$RULESET_TMP")
 
 # ---------------------------------------------------------------------------------------------
@@ -121,7 +131,9 @@ for repo in $REPOS; do
   # 1. Revisión de los workflows
   unpinned=""
   noperms=""
-  files=$(gh api "repos/${full}/contents/.github/workflows" --jq '.[] | select(.type=="file") | select(.name|test("\\.ya?ml$")) | .path' 2>/dev/null || true)
+  files=$(gh api "repos/${full}/contents/.github/workflows" --jq '.[] | select(.type=="file") | select(.name|(endswith(".yml") or endswith(".yaml"))) | .path' 2>/dev/null || true)
+  # Si la carpeta no existe, gh deja el JSON del error en stdout: sólo valen rutas de workflows.
+  files=$(printf '%s\n' "$files" | grep -E '^\.github/workflows/[^[:space:]]+\.ya?ml$' || true)
   for f in $files; do
     body=$(gh api -H "Accept: application/vnd.github.raw" "repos/${full}/contents/${f}")
     # `uses:` que no son locales (./), ni docker://, ni están fijados por un SHA de 40 caracteres.
@@ -164,6 +176,10 @@ for repo in $REPOS; do
     continue
   fi
   existing=$(gh api "repos/${full}/rulesets" --jq ".[] | select(.name==\"${name}\") | .id" 2>/dev/null || true)
+  if [ -n "$existing" ] && ! [[ "$existing" =~ ^[0-9]+$ ]]; then
+    echo "   No se pudieron leer los rulesets de ${full}: no se aplica."
+    continue
+  fi
   if [ -n "$existing" ]; then
     run gh api -X PUT "repos/${full}/rulesets/${existing}" --input "$RULESET_TMP"
   else
